@@ -7,6 +7,50 @@ final class TempoConfidenceTests: XCTestCase {
         pitches.enumerated().map { MIDINote(pitch: $1, startQuarter: Double($0), endQuarter: Double($0+1)) }
     }
 
+    func testTripletPickupAfterHeldNoteFollowsThePlayedSequence() throws {
+        let midi = try FollowingFixture.midi()
+        let pitches = [60, 62, 64, 61, 72, 69, 66, 63, 66, 70, 68, 63, 70, 65, 59]
+        let notes = pitches.enumerated().map { i, pitch in
+            let quarter = i < 3 ? Double(i) : 3 + Double(i - 3) / 3
+            return MIDINote(pitch: pitch, startQuarter: quarter, endQuarter: quarter + (i < 3 ? 1 : 1.0 / 3))
+        }
+        let onsets = pitches.indices.map { $0 <= 3 ? Double($0) * 0.625 : 2.80 + Double($0 - 4) / 6 }
+        var tracker = SoloTracker(), tempo = FollowingTempo(), history = AccompanimentPositions()
+        var position = 0.0, matches: [Int] = []
+        for frame in 0...460 {
+            let time = Double(frame) / 100
+            let i = onsets.lastIndex { $0 <= time }!
+            if frame > 0 { position += 0.01 * tempo.rate }
+            history.record(host: time, score: position)
+            if let match = tracker.observe(pitch: pitches[i], time: time, notes: notes,
+                expectedQuarter: midi.quarter(atSeconds: position), free: false, midi: midi,
+                accompanimentAtOnset: history.scoreTime) {
+                matches.append(match)
+            }
+            _ = tempo.update(.accompanied(delta: 0.01, tolerance: 0.3, tracker: tracker,
+                notes: notes, midi: midi, scoreTime: position, time: time))
+        }
+        XCTAssertEqual(matches, Array(pitches.indices))
+        XCTAssertGreaterThan(tempo.rate, 0.92, "The orchestra should pick up the pulse of the continuing triplets")
+    }
+
+    func testMissedTripletsCanStillMatchALaterOccurrenceOfThePitch() throws {
+        let midi = try FollowingFixture.midi()
+        let notes = [60, 62, 64, 65, 64].enumerated().map { i, pitch in
+            MIDINote(pitch: pitch, startQuarter: Double(i) / 3, endQuarter: Double(i + 1) / 3)
+        }
+        var tracker = SoloTracker()
+        for i in [0, 1, 4] {
+            let quarter = notes[i].startQuarter
+            for offset in [0.0, 0.01] {
+                tracker.observe(pitch: notes[i].pitch, time: midi.seconds(atQuarter: quarter) + offset,
+                                notes: notes, expectedQuarter: quarter, free: false, midi: midi)
+            }
+            XCTAssertEqual(tracker.index, i)
+        }
+        XCTAssertFalse(tracker.hasReliableTempo)
+    }
+
     func testWrongForwardMatchDoesNotBecomeTempoEvidence() throws {
         let midi = try FollowingFixture.midi()
         var tracker = SoloTracker()

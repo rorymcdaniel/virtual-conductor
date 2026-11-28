@@ -311,12 +311,11 @@ public struct SoloTracker: Codable, Sendable {
             lastMatch = time; releasedAt = nil
             return nil
         }
-        // The accompaniment can still be ahead just after a lengthened ornament.
-        // For close repeated pitches, check the next attack against the interval
-        // the soloist actually played before falling back to transport proximity.
-        let sequential = !free && ordinary.count > 1 && ordinary.contains(next) &&
-            continuesGracePhrase(at: onset, next: next, notes: notes, midi: midi)
-        var recognized = sequential ? next : nearest
+        var recognized = nearest
+        if !free, let nearest, nearest != next, ordinary.contains(next),
+           continuesPhrase(at: onset, next: next, alternative: nearest, notes: notes, midi: midi) {
+            recognized = next
+        }
         if recognized == nil, free, throughQuarter.isFinite {
             recognized = recoverPhrase(pitch: pitch, notes: notes, next: next, through: throughQuarter)
             if recognized != nil { anchors = [] }
@@ -413,11 +412,25 @@ public struct SoloTracker: Codable, Sendable {
         return abs(notes[ordinary].startQuarter - quarter) < abs(notes[grace].startQuarter - quarter) ? nil : grace
     }
 
-    private func continuesGracePhrase(at onset: Double, next: Int, notes: [MIDINote], midi: MIDIFile) -> Bool {
-        guard let resolved = graceResolutionTime, onset - resolved <= 1.5, let index else { return false }
+    private func continuesPhrase(at onset: Double, next: Int, alternative: Int, notes: [MIDINote], midi: MIDIFile) -> Bool {
+        guard let index else { return false }
         let interval = midi.seconds(atQuarter: notes[next].startQuarter) - midi.seconds(atQuarter: notes[index].startQuarter)
-        let played = (onset - lastAttack) * rate
-        return abs(interval - played) <= min(0.15, max(0.05, interval * 0.35))
+        let elapsed = onset - lastAttack
+        let allowance = min(0.15, max(0.05, interval * 0.35))
+        guard abs(interval - elapsed * rate) <= allowance else { return false }
+        if let resolved = graceResolutionTime, onset - resolved <= 1.5 { return true }
+
+        // After a stretched note the orchestra can be nearer a later occurrence
+        // of the pitch. Two successive intervals at the played pace distinguish
+        // the continuing figure from a skip or an isolated matching pitch.
+        guard alternative > next, index > 0, anchors.count >= 2,
+              notes[index - 1].endQuarter + 1e-7 >= notes[index].startQuarter,
+              notes[index].endQuarter + 1e-7 >= notes[next].startQuarter else { return false }
+        let previous = anchors[anchors.count - 2], last = anchors[anchors.count - 1]
+        let priorElapsed = last.hostTime - previous.hostTime
+        guard priorElapsed > 0 else { return false }
+        let priorRate = (last.scoreTime - previous.scoreTime) / priorElapsed
+        return abs(interval - elapsed * priorRate) <= allowance
     }
 
     private static func phraseFit(_ phrase: ArraySlice<Anchor>) -> (rate: Double, consistent: Bool) {
