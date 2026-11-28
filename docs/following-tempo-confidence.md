@@ -154,3 +154,31 @@ and its next four notes matched in order. The same check at the measure 156,
 beat 4 wait released on the principal for all three durations. These checks
 exercise pitch detection and tracking in software. The musical feel with live
 horn and headphones still needs a rehearsal.
+
+## Following a pickup after a longer note (2026-11-28)
+
+In measure 5, the microphone picked up the written triplets after a lengthened
+note. The orchestra was already about a beat ahead. The tracker selected later
+occurrences of two pitches and lost the timing evidence from the continuing
+figure. It now prefers the next written note when the last two intervals
+support that reading. A longer gap can still indicate a genuine skip.
+
+In measure 25, the tracker recognized the quicker eighth notes while playback
+was still easing toward their tempo. When the soloist is ahead and a confirmed
+phrase calls for a faster rate, the orchestra now picks up that pace sooner.
+The position correction and the performer's tempo tolerance still bound the
+response.
+
+| Continuous rehearsal replay | Previous | Updated |
+| --- | --- | --- |
+| Measure 5, attacks matched over nine triplets | 5 | 9, in score order |
+| Measure 5, rate through the final two triplets | 77% of planned tempo | 93–94% |
+| Measure 26, commanded tempo at the horn downbeat | 94 BPM | 98 BPM |
+
+Both the saved pitch observations and fresh analysis of the microphone excerpts
+reproduced the pickups. The measure 5 replay still puts the orchestra roughly
+a beat ahead across the triplets. In the live measure 34 excerpt, the orchestra
+started beat 3 half a beat ahead and the horn drew level by measure 35, beat 2.
+The last recognized attack of the run was measure 41, beat 3. The private
+comparison cases are in `.scratch/nov28-following/rehearsal.json`. A fresh
+horn rehearsal is needed to judge the feel of the changes.

@@ -509,9 +509,14 @@ public struct FollowingTempo: Codable, Sendable {
             offset = input.isCorrectingPosition ? input.matchedAttackError ?? 0 : 0
         }
         let error = max(0, abs(offset) - Self.timingAllowance) * (offset < 0 ? -1.0 : 1.0)
-        let correction = min(0.04, max(-0.04, error * 0.5))
+        let positionAllowance = 0.04
+        let correction = min(positionAllowance, max(-positionAllowance, error * 0.5))
         let target = min(1 + bound, max(1 - bound, base + correction))
-        rate += (target - rate) * (1 - exp(-max(0, input.delta) / 0.35))
+        // Once a quicker phrase is confirmed and the soloist is ahead, a slow
+        // ramp would let the gap grow even after we know the new pulse.
+        let catchingUp = input.isFollowingTempo && error > 0 && base - rate > positionAllowance
+        let responseTime = catchingUp ? 0.15 : 0.35
+        rate += (target - rate) * (1 - exp(-max(0, input.delta) / responseTime))
         rate = min(1 + bound, max(1 - bound, rate))
         return rate
     }

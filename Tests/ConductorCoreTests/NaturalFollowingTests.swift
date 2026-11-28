@@ -2,6 +2,22 @@ import XCTest
 import ConductorCore
 
 final class NaturalFollowingTests: XCTestCase {
+    func testConfirmedPickupRespondsWithinAnEighthNoteWhenTheOrchestraFallsBehind() {
+        // At 100 BPM the soloist's next eighth note arrives in 300 ms.
+        func paceAfterPickup(phaseError: Double, reliable: Bool) -> Double {
+            var tempo = FollowingTempo()
+            _ = tempo.update(delta: 10, tolerance: 0.3, trackedRate: 0.82, phaseError: 0, age: 0)
+            for _ in 0..<30 {
+                _ = tempo.update(delta: 0.01, tolerance: 0.3, trackedRate: 1,
+                                 phaseError: phaseError, age: 0, reliable: reliable)
+            }
+            return tempo.rate
+        }
+        XCTAssertGreaterThanOrEqual(paceAfterPickup(phaseError: 0.09, reliable: true), 0.97)
+        XCTAssertLessThan(paceAfterPickup(phaseError: -0.09, reliable: true), 0.92)
+        XCTAssertEqual(paceAfterPickup(phaseError: 0.09, reliable: false), 0.82, accuracy: 0.001)
+    }
+
     func testConsecutiveOffsetsCanSteerAnUnevenPhraseWithoutChangingItsEstablishedPulse() throws {
         let midi = try FollowingFixture.midi()
         let notes = (0..<6).map { i in
