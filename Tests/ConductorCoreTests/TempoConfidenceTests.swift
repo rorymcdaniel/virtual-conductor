@@ -51,6 +51,51 @@ final class TempoConfidenceTests: XCTestCase {
         XCTAssertFalse(tracker.hasReliableTempo)
     }
 
+    func testBriefPitchOnTheWayToALateEntranceDoesNotSkipThatEntrance() throws {
+        let midi = try FollowingFixture.midi()
+        let pitches = [60, 65, 62, 59, 57]
+        let notes = pitches.enumerated().map { i, pitch in
+            MIDINote(pitch: pitch, startQuarter: Double(i), endQuarter: Double(i + 1))
+        }
+        var tracker = SoloTracker()
+        func play(_ pitch: Int, onset: Double, quarter: Double, frames: Int) -> [Int] {
+            (0..<frames).compactMap { frame in
+                let elapsed = Double(frame) / 100
+                return tracker.observe(pitch: pitch, time: onset + elapsed, notes: notes,
+                    expectedQuarter: quarter + elapsed * 2, free: false, midi: midi)
+            }
+        }
+        XCTAssertEqual(play(60, onset: 0, quarter: 0, frames: 4), [0])
+        // The orchestra is nearly one beat ahead. This 40 ms transition
+        // resembles the note after the intended entrance.
+        XCTAssertEqual(play(62, onset: 0.54, quarter: 1.85, frames: 4), [])
+        for i in 1..<pitches.count {
+            XCTAssertEqual(play(pitches[i], onset: Double(i) * 0.6,
+                                quarter: Double(i) + 0.95, frames: 10), [i])
+        }
+        XCTAssertTrue(tracker.hasReliableTempo)
+        XCTAssertEqual(tracker.rate, 0.5 / 0.6, accuracy: 0.02)
+    }
+
+    func testSustainedSkipCanStillAdvanceAfterAnEarlyPitchTransition() throws {
+        let midi = try FollowingFixture.midi()
+        let notes = [60, 65, 62].enumerated().map { i, pitch in
+            MIDINote(pitch: pitch, startQuarter: Double(i), endQuarter: Double(i + 1))
+        }
+        var tracker = SoloTracker()
+        for frame in 0..<54 {
+            let time = Double(frame) / 100
+            tracker.observe(pitch: 60, time: time, notes: notes, expectedQuarter: 2 * time, free: false, midi: midi)
+        }
+        let matches = (0..<12).compactMap { frame in
+            tracker.observe(pitch: 62, time: 0.54 + Double(frame) / 100, notes: notes,
+                            expectedQuarter: 1.85 + Double(frame) / 50, free: false, midi: midi)
+        }
+        XCTAssertEqual(matches, [2])
+        XCTAssertEqual(tracker.lastAttack, 0.54, accuracy: 0.01, "Use the original pitch onset after confirmation")
+        XCTAssertFalse(tracker.hasReliableTempo)
+    }
+
     func testWrongForwardMatchDoesNotBecomeTempoEvidence() throws {
         let midi = try FollowingFixture.midi()
         var tracker = SoloTracker()

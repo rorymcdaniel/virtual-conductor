@@ -231,6 +231,7 @@ public struct SoloTracker: Codable, Sendable {
         silentFrames = 0
         if candidatePitch == pitch { candidateCount += 1 } else { candidatePitch = pitch; candidateCount = 1; candidateSince = time - frameInterval / 2 }
         guard candidateCount >= 2 else { return nil }
+        let previousStablePitch = previousPitch
         let repeatedAccent = previousPitch == pitch && rearticulated
         let attack = previousPitch != pitch || repeatedAccent
         previousPitch = pitch
@@ -329,6 +330,13 @@ public struct SoloTracker: Codable, Sendable {
             }
             return nil
         }
+        if !free, !repeatedAccent, let index, match > next,
+           isBriefPassingPitch(index: index, next: next, match: match, onset: onset, time: time,
+                               notes: notes, midi: midi) {
+            // Retry on the next frame if the intermediate pitch actually holds.
+            previousPitch = previousStablePitch
+            return nil
+        }
         unmatchedAttacks = nil
         pendingMismatchSince = nil
         // Reacquiring the same written note after a gap refreshes position
@@ -410,6 +418,21 @@ public struct SoloTracker: Codable, Sendable {
         guard let grace, let ordinary else { return grace }
         if free { return ordinary <= grace ? nil : grace }
         return abs(notes[ordinary].startQuarter - quarter) < abs(notes[grace].startQuarter - quarter) ? nil : grace
+    }
+
+    private func isBriefPassingPitch(index: Int, next: Int, match: Int, onset: Double, time: Double,
+                                     notes: [MIDINote], midi: MIDIFile) -> Bool {
+        let current = notes[index], expected = notes[next], later = notes[match]
+        guard time - onset < 0.06, current.endQuarter + 1e-7 >= expected.startQuarter,
+              min(current.pitch, expected.pitch) < later.pitch,
+              later.pitch < max(current.pitch, expected.pitch) else { return false }
+        // From the soloist's last attack, is this still closer to the next
+        // written onset? The orchestra may already be near the later note.
+        let projected = midi.seconds(atQuarter: current.startQuarter) + (onset - lastAttack) * rate
+        let nextTime = midi.seconds(atQuarter: expected.startQuarter)
+        let laterTime = midi.seconds(atQuarter: later.startQuarter)
+        let duration = (midi.seconds(atQuarter: later.endQuarter) - laterTime) / rate
+        return projected < (nextTime + laterTime) / 2 && time - onset < duration / 2
     }
 
     private func continuesPhrase(at onset: Double, next: Int, alternative: Int, notes: [MIDINote], midi: MIDIFile) -> Bool {
