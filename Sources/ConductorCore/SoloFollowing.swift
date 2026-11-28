@@ -159,6 +159,10 @@ public struct SoloTracker: Codable, Sendable {
     func corroboratedAttackError(for note: MIDINote?, at time: Double) -> Double? {
         guard !hasReliableTempo, gracePrincipal == nil, let note, candidatePitch == note.pitch,
               candidateCount >= 2, time - lastAttack < 1.5 else { return nil }
+        return corroboratedOffset
+    }
+
+    private var corroboratedOffset: Double? {
         let errors = anchors.suffix(3).compactMap(\.attackError)
         guard errors.count == 3, let low = errors.min(), let high = errors.max() else { return nil }
         if low > 0.10 { return low }
@@ -372,6 +376,12 @@ public struct SoloTracker: Codable, Sendable {
                 if !phrase.consistent, anchors.count > 4 {
                     phrase = Self.phraseFit(anchors.suffix(4))
                 }
+                // A stretched note can precede a steady slower pulse. Three
+                // onsets behind the orchestra also confirm the direction.
+                if !phrase.consistent, anchors.count > 3, (corroboratedOffset ?? 0) < 0 {
+                    let recent = Self.phraseFit(anchors.suffix(3))
+                    if recent.rate < rate { phrase = recent }
+                }
                 let fitted = phrase.rate
                 let consistent = phrase.consistent
                 // Keep small expressive changes responsive. Two intervals alone
@@ -380,7 +390,7 @@ public struct SoloTracker: Codable, Sendable {
                 // A fourth coherent attack, or a matching estimate on the next
                 // attack of a sparse phrase, supplies the extra evidence.
                 let largeChange = abs(fitted / rate - 1) > 0.12
-                let corroborated = anchors.count >= 4 ||
+                let corroborated = phrase.attackCount >= 4 ||
                     pendingTempoRate.map { abs(fitted / $0 - 1) <= 0.05 } == true
                 tempoConfirmed = consistent && (!largeChange || corroborated)
                 pendingTempoRate = consistent && !hasReliableTempo ? fitted : nil
@@ -456,8 +466,8 @@ public struct SoloTracker: Codable, Sendable {
         return abs(interval - elapsed * priorRate) <= allowance
     }
 
-    private static func phraseFit(_ phrase: ArraySlice<Anchor>) -> (rate: Double, consistent: Bool) {
-        guard let first = phrase.first, let last = phrase.last else { return (1, false) }
+    private static func phraseFit(_ phrase: ArraySlice<Anchor>) -> (rate: Double, consistent: Bool, attackCount: Int) {
+        guard let first = phrase.first, let last = phrase.last else { return (1, false, 0) }
         let count = Double(phrase.count)
         let meanHost = phrase.reduce(0) { $0 + ($1.hostTime - last.hostTime) } / count
         let meanScore = phrase.reduce(0) { $0 + ($1.scoreTime - last.scoreTime) } / count
@@ -469,7 +479,7 @@ public struct SoloTracker: Codable, Sendable {
         }
         let fitted = covariance / variance
         guard phrase.count >= 3, last.hostTime - first.hostTime >= 0.6,
-              fitted.isFinite, (0.1...4).contains(fitted) else { return (fitted, false) }
+              fitted.isFinite, (0.1...4).contains(fitted) else { return (fitted, false, phrase.count) }
         let coherent = phrase.allSatisfy {
             abs(($0.hostTime - last.hostTime) * fitted - ($0.scoreTime - last.scoreTime)) <= 0.10
         } && zip(phrase, phrase.dropFirst()).allSatisfy { previous, current in
@@ -477,7 +487,7 @@ public struct SoloTracker: Codable, Sendable {
             let observed = current.hostTime - previous.hostTime
             return predicted > 0 && abs(observed - predicted) <= max(0.04, predicted * 0.25)
         }
-        return (fitted, coherent)
+        return (fitted, coherent, phrase.count)
     }
 }
 

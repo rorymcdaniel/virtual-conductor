@@ -96,6 +96,25 @@ final class TempoConfidenceTests: XCTestCase {
         XCTAssertFalse(tracker.hasReliableTempo)
     }
 
+    func testSlowerPhraseAfterAStretchedNoteNeedsCorroboratingLateAttacks() throws {
+        let midi = try FollowingFixture.midi()
+        // Three late attacks can confirm a modest slowdown. An isolated
+        // stretch or a large proposed change still needs more evidence.
+        for (spacing, lag, shouldFollow) in [(0.55, 0.25, true), (0.55, 0.0, false), (0.58, 0.25, false)] {
+            var tracker = SoloTracker()
+            for (i, onset) in [0, 0.95, 0.95 + spacing, 0.95 + 2 * spacing].enumerated() {
+                let scoreTime = midi.seconds(atQuarter: Double(i))
+                for offset in [0.0, 0.01] {
+                    tracker.observe(pitch: notes[i].pitch, time: onset + offset, notes: notes,
+                        expectedQuarter: midi.quarter(atSeconds: scoreTime + lag), free: false, midi: midi,
+                        accompanimentAtOnset: { _ in scoreTime + lag })
+                }
+            }
+            XCTAssertEqual(tracker.hasReliableTempo, shouldFollow)
+            XCTAssertEqual(tracker.rate, shouldFollow ? 0.5 / spacing : 1, accuracy: 0.015)
+        }
+    }
+
     func testWrongForwardMatchDoesNotBecomeTempoEvidence() throws {
         let midi = try FollowingFixture.midi()
         var tracker = SoloTracker()

@@ -182,3 +182,26 @@ started beat 3 half a beat ahead and the horn drew level by measure 35, beat 2.
 The last recognized attack of the run was measure 41, beat 3. The private
 comparison cases are in `.scratch/nov28-following/rehearsal.json`. A fresh
 horn rehearsal is needed to judge the feel of the changes.
+
+## Slowing down after the measure 35 pickup
+
+In the next run, the horn's detected attacks from measure 36, beat 4 through
+measure 37, beat 4 covered four beats in 2.42 seconds, about 99 BPM. Playback
+held near 113 BPM for almost five seconds. A 40 ms pitch reading on the way
+to the measure 37 downbeat resembled the following beat. The tracker jumped
+there early, missed the downbeat and lost the evidence for the slower pulse.
+This report contains pitch observations and playback commands only.
+
+During accompanied playing, a pitch between the current and expected notes
+gets a brief confirmation window if it would skip ahead of the soloist's
+projected position. A sustained skip keeps its original onset. After a stretched
+note, three coherent attacks behind the orchestra can establish a slower pace.
+A large tempo change still needs another confirming attack.
+
+In continuous replay seeded just before the measure 37 entrance, the updated
+follower recognized the downbeat. From beat 4 into measure 38, commanded tempo
+fell to 93–97 BPM, compared with 114 BPM in the previous replay. The median
+position error at the same two attacks fell from 1.56 beats to 1.11 beats.
+The orchestra was already ahead entering the excerpt. The private cases are
+in `.scratch/nov28-slowdown/rehearsal.json`. Live playing feel remains to be
+checked on the horn.
