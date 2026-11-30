@@ -143,6 +143,7 @@ final class LongRestSetupTests: XCTestCase {
         let token = score.beginLoading(); score.finishLoading(try loaded(), generation: token)
         XCTAssertNil(score.selectedStaffID)
         score.selectStaff(score.staves[0].id); rests.update(from: score)
+        XCTAssertEqual(rests.schedule?.threshold, 2)
         XCTAssertEqual(rests.schedule?.runs.first?.fullMeasureCount, 8)
         rests.setThreshold(9, preparation: score); XCTAssertTrue(rests.schedule!.runs.isEmpty)
         rests.setThreshold(8, preparation: score); XCTAssertEqual(rests.schedule?.runs.count, 1)

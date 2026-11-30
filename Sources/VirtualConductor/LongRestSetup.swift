@@ -2,7 +2,7 @@ import ConductorCore
 
 /// Derives long-rest cues from the current score without owning its selection.
 struct LongRestSetup {
-    private(set) var threshold = 8
+    private(set) var threshold = 2
     private(set) var schedule: LongRestSchedule?
     private(set) var availability = "Long-rest cues need a matching MuseScore MusicXML export."
 
