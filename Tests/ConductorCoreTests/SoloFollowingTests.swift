@@ -54,7 +54,8 @@ final class SoloFollowingTests: XCTestCase {
                 channels[0][i] = note * first
                 channels[1][i] = note * second
             }
-            storage.receive(AVReadOnlyAudioPCMBuffer(copying: buffer), time: AVAudioTime(hostTime: 0))
+            storage.receiveLive(UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList), frames: 1200,
+                                timestamp: AVAudioTime(hostTime: 0).audioTimeStamp, rate: rate)
             let batch = try XCTUnwrap(storage.stream?.drain())
             var analyzer = SoloAudioAnalyzer(sampleRate: rate)
             XCTAssertEqual(analyzer.process(batch.samples).last?.pitch, 57)
@@ -583,7 +584,8 @@ final class SoloFollowingTests: XCTestCase {
             for i in start..<end { buffer.floatChannelData![0][i - start] = samples[i] }
             let capturedAt = AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: 1 + Double(start) / 8000),
                                          sampleTime: Int64(start), atRate: input.sampleRate)
-            storage.receive(AVReadOnlyAudioPCMBuffer(copying: buffer), time: capturedAt)
+            storage.receiveLive(UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList), frames: end - start,
+                                timestamp: capturedAt.audioTimeStamp, rate: input.sampleRate)
             let deliveryDelay = start == 9600 ? 0.06 : 0
             now = 1 + Double(end) / 8000 + deliveryDelay
             audio.sourcePosition = now - 0.5

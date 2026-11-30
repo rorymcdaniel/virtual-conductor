@@ -12,7 +12,7 @@ final class CaptureStorage: @unchecked Sendable {
     let peak = Atomic<Float>(0)
     let receiving = Atomic<Bool>(false)
     let stream: LiveSampleBuffer?
-    // Only the tap accesses this. Keep the same input while levels are comparable.
+    // Only the live input callback accesses this. Keep the same input while levels are comparable.
     private var liveChannel = 0
     init(rate: Double, streaming: Bool = false) {
         stream = streaming ? LiveSampleBuffer(rate: rate) : nil
@@ -20,6 +20,41 @@ final class CaptureStorage: @unchecked Sendable {
         samples = .allocate(capacity:capacity); samples.initialize(repeating:0,count:capacity)
     }
     deinit { samples.deallocate() }
+    // The sink receives planar Float32 at the input hardware rate. Keep all
+    // allocation and pitch analysis on the consumer side of the ring.
+    func receiveLive(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int,
+                     timestamp: AudioTimeStamp, rate: Double) {
+        guard let stream, frames > 0, !buffers.isEmpty else { return }
+        var strongest: Float = 0, current: Float = 0
+        if !buffers.indices.contains(liveChannel) { liveChannel = 0 }
+        var candidate = liveChannel
+        for c in buffers.indices {
+            let buffer = buffers[c]
+            guard buffer.mNumberChannels == 1,
+                  Int(buffer.mDataByteSize) >= frames * MemoryLayout<Float>.stride,
+                  let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { return }
+            if buffers.count > 1 {
+                var energy: Float = 0
+                for i in 0..<frames { energy += data[i] * data[i] }
+                if c == liveChannel { current = energy }
+                if energy > strongest { strongest = energy; candidate = c }
+            }
+        }
+        if strongest > current * 2 { liveChannel = candidate }
+        let channel = buffers[liveChannel].mData!.assumingMemoryBound(to: Float.self)
+        let start = timestamp.mFlags.contains(.hostTimeValid)
+            ? AVAudioTime.seconds(forHostTime: timestamp.mHostTime)
+            : PerformanceAudio.hostSeconds - Double(frames) / rate
+        let sampleTime = timestamp.mFlags.contains(.sampleTimeValid) ? Int64(timestamp.mSampleTime) : nil
+        var maximum: Float = 0
+        stream.write(count: frames, start: start, sampleTime: sampleTime) { i in
+            maximum = max(maximum, abs(channel[i]))
+            return channel[i]
+        }
+        peak.store(maximum, ordering: .relaxed)
+        receivedFrames.wrappingAdd(frames, ordering: .releasing)
+    }
+
     func receive(_ buffer: AVReadOnlyAudioPCMBuffer, time: AVAudioTime) {
         receiving.store(true,ordering:.releasing)
         defer { receiving.store(false,ordering:.releasing) }
@@ -28,35 +63,6 @@ final class CaptureStorage: @unchecked Sendable {
         let size = Int(buffer.frameLength), channelCount = Int(buffer.format.channelCount)
         guard size > 0, channelCount > 0 else { return }
         var maximum: Float = 0
-        if let stream {
-            // Interface inputs are independent microphones. Averaging them can
-            // discard a quiet solo or cancel two opposite-polarity signals.
-            if channelCount > 1 {
-                var strongest: Float = 0, current: Float = 0
-                var candidate = liveChannel
-                for c in 0..<channelCount {
-                    guard case .float(let channel) = buffer.channelData(c) else { continue }
-                    var energy: Float = 0
-                    for i in 0..<size {
-                        let value = channel[i * buffer.stride]
-                        energy += value * value
-                    }
-                    if c == liveChannel { current = energy }
-                    if energy > strongest { strongest = energy; candidate = c }
-                }
-                if strongest > current * 2 { liveChannel = candidate }
-            }
-            guard case .float(let channel) = buffer.channelData(liveChannel) else { return }
-            let duration = Double(size) / buffer.format.sampleRate
-            let start = time.isHostTimeValid ? AVAudioTime.seconds(forHostTime: time.hostTime) : PerformanceAudio.hostSeconds - duration
-            stream.write(count: size, start: start, sampleTime: time.isSampleTimeValid ? time.sampleTime : nil) { i in
-                let value = channel[i * buffer.stride]
-                maximum = max(maximum, abs(value))
-                return value
-            }
-            peak.store(maximum, ordering: .relaxed)
-            return
-        }
         let capturing = recording.load(ordering:.acquiring)
         var offset = count.load(ordering:.relaxed)
         for i in 0..<size {
@@ -116,11 +122,37 @@ final class CaptureStorage: @unchecked Sendable {
         let format = engine.inputNode.outputFormat(forBus:0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw NativeError.message("The selected device has no usable input.") }
         let storage = CaptureStorage(rate:format.sampleRate, streaming: streaming)
-        try engine.inputNode.installAudioTap(onBus:0,bufferSize:streaming ? 256 : 1024,format:format) { buffer, time in storage.receive(buffer, time: time) }
+        if streaming {
+            let rate = format.sampleRate
+            guard let planar = AVAudioFormat(standardFormatWithSampleRate: rate, channels: format.channelCount) else {
+                throw NativeError.message("Could not prepare the live microphone format.")
+            }
+            // AVAudioNode taps batch at least 100 ms, even with a 256-frame
+            // request. A sink receives each hardware render block as it arrives.
+            let sink = AVAudioSinkNode { timestamp, frames, data in
+                storage.receiveLive(UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: data)),
+                                    frames: Int(frames), timestamp: timestamp.pointee, rate: rate)
+                return noErr
+            }
+            engine.attach(sink)
+            try engine.connectNode(engine.inputNode, to: sink, format: planar)
+        } else {
+            try engine.inputNode.installAudioTap(onBus: 0, bufferSize: 1024, format: format) { buffer, time in
+                storage.receive(buffer, time: time)
+            }
+        }
         // No connection from the microphone to the output mixer: no monitoring.
         engine.prepare()
-        do { try engine.start() } catch { engine.inputNode.removeTap(onBus:0); throw error }
-        guard AudioDevices.boundID(engine.inputNode) == device else { engine.stop(); engine.inputNode.removeTap(onBus:0); throw NativeError.message("Input device changed unexpectedly.") }
+        do {
+            try engine.start()
+            guard AudioDevices.boundID(engine.inputNode) == device else {
+                throw NativeError.message("Input device changed unexpectedly.")
+            }
+        } catch {
+            engine.stop()
+            if !streaming { engine.inputNode.removeTap(onBus: 0) }
+            throw error
+        }
         self.engine = engine; self.storage = storage; sampleRate = format.sampleRate
         let identity = configuration
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
@@ -157,7 +189,10 @@ final class CaptureStorage: @unchecked Sendable {
     func release() {
         configuration &+= 1
         if let observer { NotificationCenter.default.removeObserver(observer) }; observer = nil
-        if let engine { engine.stop(); if engine.inputNode.numberOfOutputs > 0 { engine.inputNode.removeTap(onBus:0) } }
+        if let engine {
+            engine.stop()
+            if storage?.stream == nil { engine.inputNode.removeTap(onBus: 0) }
+        }
         engine = nil; storage = nil
     }
 }

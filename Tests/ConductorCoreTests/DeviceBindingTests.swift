@@ -4,6 +4,35 @@ import ConductorCore
 @testable import VirtualConductor
 
 final class DeviceBindingTests: XCTestCase {
+    @MainActor func testLiveMicrophoneDeliveryLatencyOnThisMac() async throws {
+        guard let name = ProcessInfo.processInfo.environment["VC_LATENCY_INPUT"],
+              AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            throw XCTSkip("Select an authorized low-latency input with VC_LATENCY_INPUT.")
+        }
+        let input = try XCTUnwrap(AudioDevices.list().first { $0.input && $0.name == name })
+        let capture = InputCapture()
+        defer { capture.release() }
+        try await capture.startStreaming(device: input.id)
+        let stream = try XCTUnwrap(capture.storage?.stream)
+        // Use the oldest sample in each delivery. A tap can timestamp the first
+        // frame accurately while holding it back until a 100 ms buffer fills.
+        var ages: [Double] = []
+        let until = PerformanceAudio.hostSeconds + 1
+        while PerformanceAudio.hostSeconds < until {
+            if let batch = stream.drain() {
+                ages.append(PerformanceAudio.hostSeconds - batch.start)
+                XCTAssertFalse(batch.followsGap)
+            }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        XCTAssertGreaterThan(ages.count, 5)
+        guard !ages.isEmpty else { return }
+        let median = ages.sorted()[ages.count / 2]
+        print("Median microphone delivery age on \(name): \(median * 1000) ms")
+        XCTAssertGreaterThan(median, 0)
+        XCTAssertLessThan(median, 0.050)
+    }
+
     @MainActor func testSwitchingToMultiOutputCompletesOnThisMac() throws {
         guard let name = ProcessInfo.processInfo.environment["VC_MULTI_OUTPUT_CHECK"] else {
             throw XCTSkip("Set VC_MULTI_OUTPUT_CHECK to the multi-output device name; run under a process timeout.")
