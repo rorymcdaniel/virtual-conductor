@@ -103,6 +103,11 @@ implementation is available through **Live following…** in the app.
 - Start opens the selected microphone and waits for it to deliver audio before
   the preparatory gesture. A USB input that briefly stops while being connected
   gets a startup retry on the same device. The full configured count-in follows.
+- Live following receives each microphone render block through an audio sink.
+  The [Scarlett 2i2 measurements](research/scarlett-live-input-latency.md)
+  describe the effect on input latency. To repeat the delivery-age check on an
+  authorized device, run
+  `VC_LATENCY_INPUT="Scarlett 2i2 USB" swift test --filter testLiveMicrophoneDeliveryLatencyOnThisMac`.
 - Live analysis uses a bounded microphone queue, shared 40 ms pitch-analysis
   windows at 10 ms sample-clock intervals, and local phrase matching. It tolerates nearby skipped/wrong notes and detects
   repeated-pitch articulation from amplitude dips. It is not a general-purpose
