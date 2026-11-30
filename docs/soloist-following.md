@@ -13,6 +13,10 @@ implementation is available through **Live following…** in the app.
   expected pitch from the solo part in MusicXML at that location.
 - An on-time expected entrance lets accompaniment continue seamlessly through
   the wait point. It pauses only if that entrance has not occurred.
+- When a wait point follows a caesura rendered into the accompaniment WAV,
+  listening for the entrance begins as soon as the score reaches the pause.
+  The player can lengthen a written grace note and cue the orchestra with
+  its principal note, even while the recorded pause still has time to run.
 - While waiting, accompaniment falls silent rather than sustaining the
   preceding sound. This is an initial decision to revisit after testing.
 - Between wait points, tempo following is bounded by a global, configurable

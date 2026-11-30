@@ -88,6 +88,42 @@ import ConductorCore
         XCTAssertEqual(tracker.observe(pitch: 58, time: 2.51, notes: notes, expectedQuarter: 3.5, free: false, midi: midi), 2)
     }
 
+    func testGraceResolvesWaitBeforeOrAfterTheRecordedCaesuraEnds() async throws {
+        // Beat four arrives at 1.5 s in the notation, but at 3.5 s in the WAV.
+        let midi = try JSONDecoder().decode(MIDIFile.self, from: Data("""
+        {"ppqn":480,"endQuarter":4,"tracks":[],"segments":[
+            {"quarter":0,"seconds":0,"secondsPerQuarter":0.5},
+            {"quarter":3,"seconds":3.5,"secondsPerQuarter":0.5}]}
+        """.utf8))
+        let prepared = try PreparedPerformance(midi: midi, source: FollowingFixture.prepared().source,
+                                              preparation: 0, passages: [])
+        for graceFrames in [90, 230] {
+            let audio = FollowingTestAudio()
+            var now = 0.0
+            let diagnostics = FollowingDiagnostics(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+            let following = LiveFollowing(diagnostics: diagnostics, capture: FollowingTestInput(), clock: { now }, permission: { true })
+            try await following.start(prepared: prepared, plan: plan(wait: true), audio: audio, position: 0)
+            defer { following.stop() }
+            let entrance = prepared.timing.performanceTime(scoreSeconds: 3.5)
+            for frame in 1...graceFrames {
+                now = prepared.timing.performanceTime(scoreSeconds: 1.5 + Double(frame) / 100)
+                audio.sourcePosition = min(now, entrance)
+                following.tick()
+                following.observe(pitch: 60, time: now)
+            }
+            XCTAssertTrue(following.canCue)
+            XCTAssertEqual(audio.played.count, 1)
+            for _ in 0..<2 {
+                now += 0.01
+                following.observe(pitch: 58, time: now)
+            }
+            XCTAssertEqual(audio.played.count, 2, "The first principal attack must start the return")
+            XCTAssertEqual(audio.played.last?.position, entrance)
+            following.tick()
+            XCTAssertFalse(following.canCue, "The same entrance must not be requested again")
+        }
+    }
+
     func testGraceAtExplicitWaitOnlyReleasesOnPrincipal() async throws {
         let prepared = try FollowingFixture.prepared(), audio = FollowingTestAudio()
         let diagnostics = FollowingDiagnostics(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))

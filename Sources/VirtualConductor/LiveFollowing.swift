@@ -161,11 +161,10 @@ extension InputCapture: FollowingInput {}
             phase = .cadenza(cadenza); status = .cadenza
             detail = "Right Arrow · orchestral entrance"; return
         }
-        if let wait = plan.waits.first(where: { abs($0 - q) < 1e-7 && !approvedWaits.contains($0) }),
-           !plan.cadenzas.contains(where: { q >= $0.startQuarter && q < $0.returnQuarter }) {
-            audio.stop(); phase = .wait(wait); status = .waiting
-            tracker.reset(notes: plan.notes, quarter: wait, preservingSound: true)
-            detail = "Play the expected entrance · Right Arrow to continue"; return
+        if let wait = pendingWait(at: q, in: plan) {
+            audio.stop()
+            beginWait(at: wait, notes: plan.notes)
+            return
         }
         if let free = plan.freePassages.first(where: { q >= $0.start - 1e-7 && q < $0.end - 1e-7 }) {
             if !fromAccompaniment { audio.stop() }
@@ -185,6 +184,20 @@ extension InputCapture: FollowingInput {}
         audio.setRate(prepared.practice.sourceRate(at: location) * tempo.rate)
         try audio.play(buffer, immediate: !initial)
         status = .following; detail = "Following within ±\(Int(tolerance))%"
+    }
+
+    private func pendingWait(at quarter: Double, in plan: FollowingPlan) -> Double? {
+        guard !plan.cadenzas.contains(where: { quarter >= $0.startQuarter - 1e-7 && quarter < $0.returnQuarter }) else { return nil }
+        return plan.waits.first { abs($0 - quarter) < 1e-7 && !approvedWaits.contains($0) }
+    }
+
+    private func beginWait(at quarter: Double, notes: [MIDINote]) {
+        entered = clock()
+        position = seconds(quarter)
+        phase = .wait(quarter)
+        tracker.reset(notes: notes, quarter: quarter, preservingSound: true)
+        status = .waiting
+        detail = "Play the expected entrance · Right Arrow to continue"
     }
 
     func cue() {
@@ -264,6 +277,14 @@ extension InputCapture: FollowingInput {}
                     writtenRest = true
                     accompanimentPositions = AccompanimentPositions()
                     audio.setRate(baseRate * tempo.rate)
+                    // The score is already at the entrance while the WAV is
+                    // still playing its pause. Let its release ring until the
+                    // soloist cues the next segment with the principal note.
+                    if let wait = pendingWait(at: quarter(audioEnd), in: plan),
+                       abs(wait - q) < 1e-7 {
+                        beginWait(at: wait, notes: plan.notes)
+                        return
+                    }
                     status = .following; detail = "Caesura · waiting through the recorded pause"
                     return
                 }
