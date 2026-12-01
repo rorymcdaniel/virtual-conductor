@@ -256,6 +256,30 @@ final class TempoConfidenceTests: XCTestCase {
         XCTAssertEqual(tracker.rate, 0.87, accuracy: 0.02)
     }
 
+    func testRepeatedEarlyAttacksBringTheAccompanimentBackIntoPhase() throws {
+        let midi = try FollowingFixture.midi()
+        let notes = (0..<16).map { MIDINote(pitch: 60 + $0, startQuarter: Double($0), endQuarter: Double($0 + 1)) }
+        var tracker = SoloTracker(), tempo = FollowingTempo(), history = AccompanimentPositions()
+        // The soloist has settled into the written pulse, three quarters of a beat ahead.
+        tracker.reset(notes: notes, quarter: 4)
+        var position = midi.seconds(atQuarter: 3.25)
+        var matched: [Int] = []
+        for frame in 0...400 {
+            let time = Double(frame) / 100
+            if frame > 0 { position += 0.01 * tempo.rate }
+            history.record(host: time, score: position)
+            let index = 4 + frame / 50
+            if let match = tracker.observe(pitch: notes[index].pitch, time: time, notes: notes,
+                expectedQuarter: midi.quarter(atSeconds: position), free: false, midi: midi,
+                accompanimentAtOnset: history.scoreTime) { matched.append(match) }
+            let input = FollowingTempoInput.accompanied(delta: 0.01, tolerance: 0.2, tracker: tracker,
+                notes: notes, midi: midi, scoreTime: position, time: time)
+            _ = tempo.update(input)
+        }
+        XCTAssertEqual(matched, Array(4..<12))
+        XCTAssertEqual(midi.quarter(atSeconds: position), 12, accuracy: 0.30)
+    }
+
     func testUncertainAndStaleEvidenceHoldPlaybackButStillRespectTolerance() {
         var tempo = FollowingTempo()
         for _ in 0..<150 { _ = tempo.update(delta: 0.02, tolerance: 0.2, trackedRate: 0.87, phaseError: 0, age: 0) }

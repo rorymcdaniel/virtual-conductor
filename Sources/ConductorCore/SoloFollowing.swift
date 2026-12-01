@@ -160,7 +160,7 @@ public struct SoloTracker: Codable, Sendable {
     // Use the smallest offset supported by three successive attacks. Repeated
     // frames of a held note can refresh pitch confidence but cannot add votes.
     func corroboratedAttackError(for note: MIDINote?, at time: Double) -> Double? {
-        guard !hasReliableTempo, gracePrincipal == nil, let note, candidatePitch == note.pitch,
+        guard gracePrincipal == nil, let note, candidatePitch == note.pitch,
               candidateCount >= 2, time - lastAttack < 1.5 else { return nil }
         return corroboratedOffset
     }
@@ -553,11 +553,15 @@ public struct FollowingTempo: Codable, Sendable {
         }
         let error = max(0, abs(offset) - Self.timingAllowance) * (offset < 0 ? -1.0 : 1.0)
         let positionAllowance = 0.04
-        let correction = min(positionAllowance, max(-positionAllowance, error * 0.5))
+        // Three distinct early attacks can justify closing a larger lead. Taper
+        // the extra pace as the orchestra catches up, inside the player's tolerance.
+        let lead = input.isFollowingTempo ? input.matchedAttackError ?? 0 : 0
+        let catchUpAllowance = max(positionAllowance, min(0.12, 0.5 * lead))
+        let correction = min(catchUpAllowance, max(-positionAllowance, error * 0.5))
         let target = min(1 + bound, max(1 - bound, base + correction))
         // Once a quicker phrase is confirmed and the soloist is ahead, a slow
         // ramp would let the gap grow even after we know the new pulse.
-        let catchingUp = input.isFollowingTempo && error > 0 && base - rate > positionAllowance
+        let catchingUp = input.isFollowingTempo && error > 0 && (base - rate > positionAllowance || catchUpAllowance > positionAllowance)
         let responseTime = catchingUp ? 0.15 : 0.35
         rate += (target - rate) * (1 - exp(-max(0, input.delta) / responseTime))
         rate = min(1 + bound, max(1 - bound, rate))

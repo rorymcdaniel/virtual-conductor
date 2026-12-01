@@ -40,11 +40,12 @@ and preserve the owner's assets and rehearsal preferences.
 
 ## Delivered behavior
 
-Position correction allows 35 ms of timing play and then contributes at most
-four percentage points either side of the recognized phrase pace. Adjustments
-use 350 ms smoothing. The final playback rate still obeys the configured global
-tolerance, and genuine phrase tempo changes can use that full tolerance. These
-are conservative initial tuning values, not a claim of human accompanist judgment.
+Position correction allows 35 ms of timing play and ordinarily contributes up
+to four percentage points either side of the recognized phrase pace. When the
+horn has a confirmed pulse and three consecutive matched attacks are each more
+than 100 ms ahead of the orchestra, the orchestra can gain up to twelve
+percentage points on the planned rate to close the gap. The extra pace tapers
+as the gap closes. The configured tempo tolerance applies throughout.
 
 **Holding tempo** means playback is keeping its current rate while listening for
 fresh, consistent evidence. **Tracking lost**, **Waiting for you**, and **Cadenza**
