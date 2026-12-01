@@ -19,7 +19,7 @@ Use **Load new exports…** to select a matching MIDI/WAV pair and optional matc
 
 For explicit measure-and-beat changes that preserve written directions and check export freshness, see [Edit MuseScore playback tempos](docs/musescore-playback-tempo.md).
 
-Space plays/pauses, H toggles a compact view with playback, Reset, and Start at measure, and Right Arrow resumes from a configured cadenza wait. Text entry and modal utilities block performance shortcuts. The app remembers explicitly selected output and microphone devices without changing system defaults. If a selected device is unavailable, reconnect or choose another in the app. Recording uses a separate input engine without monitoring; microphone permission is requested when enabling input.
+Space plays/pauses, H toggles a compact view with playback, Reset, and Start at measure, and Right Arrow resumes from a configured cadenza wait. During playback the BPM at the bottom of the conductor shows the orchestra’s current pace. Press ↑ or ↓ for one BPM per press. The adjustment carries through rests and written tempo changes. Live following takes over again when fresh horn attacks establish a pace. Pause and resume keep the adjustment, and Reset clears it. Text entry and modal utilities block performance shortcuts. The app remembers explicitly selected output and microphone devices without changing system defaults. If a selected device is unavailable, reconnect or choose another in the app. Recording uses a separate input engine without monitoring; microphone permission is requested when enabling input.
 
 To restart a passage, use **Start at measure → Go → Start**. Preparation plays the
 preceding measures: start 72 with two preparation measures plays 70 and 71, then

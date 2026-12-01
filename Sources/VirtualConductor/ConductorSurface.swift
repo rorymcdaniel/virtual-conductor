@@ -101,6 +101,8 @@ struct ConductorSurface: NSViewRepresentable {
             if let text = NSApp.keyWindow?.firstResponder as? NSTextView, text.isEditable { return event }
             if NSApp.keyWindow?.firstResponder is NSPopUpButton { return event }
             switch event.keyCode {
+            case 126: return model.nudgeTempo(by: 1) ? nil : event
+            case 125: return model.nudgeTempo(by: -1) ? nil : event
             case 124: model.cue(); return nil
             case 49: if NSApp.keyWindow?.firstResponder is NSButton { return event }; model.toggle(); return nil
             case 4: model.clean.toggle(); return nil

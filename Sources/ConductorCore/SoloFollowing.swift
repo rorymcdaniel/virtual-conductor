@@ -153,6 +153,9 @@ public struct SoloTracker: Codable, Sendable {
         gracePrincipal != nil && time - lastMatch < FollowingTempo.recentMatchWindow
     }
     public var hasReliableTempo: Bool { tempoConfirmed ?? (anchors.count >= 3) }
+    public func hasReliableTempo(since time: Double) -> Bool {
+        hasReliableTempo && anchors.count >= 2 && anchors[anchors.count - 2].hostTime > time
+    }
 
     // Use the smallest offset supported by three successive attacks. Repeated
     // frames of a held note can refresh pitch confidence but cannot add votes.
@@ -528,6 +531,13 @@ public struct FollowingTempo: Codable, Sendable {
     }
     public mutating func update(_ input: FollowingTempoInput) -> Double {
         let bound = min(0.75, max(0, input.tolerance))
+        if let manual = input.manualRate {
+            // Carry the nearest permitted pace into automatic following when
+            // the next horn phrase confirms a tempo.
+            rate = min(1 + bound, max(1 - bound, manual))
+            heldBaseRate = nil
+            return manual
+        }
         let base: Double
         let offset: Double
         if input.isFollowingTempo {

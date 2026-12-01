@@ -256,6 +256,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     }
 
     func reset() {
+        prepared?.manualTempo = nil
         run &+= 1; following.stop(); audio.stop(); audio.setRate(1); position = 0; segmentStart = 0; passageIndex = 0
         state = prepared == nil ? .empty : .ready
         message = prepared.map { "Ready at measure \($0.timing.startMeasure). One upbeat precedes preparation." } ?? "Choose matching MIDI and WAV exports."
@@ -277,12 +278,26 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         if following.active { return following.position }
         return state == .running ? min(segmentEnd,max(segmentStart,audio.position(host: host))) : position
     }
+    var currentPlaybackBPM: Double? {
+        guard state == .running, !following.canCue, let prepared else { return nil }
+        let quarter = prepared.practice.quarter(at: elapsed())
+        return prepared.midi.tempo(atQuarter: quarter) * audio.playbackRate
+    }
+
+    @discardableResult
+    func nudgeTempo(by bpm: Double) -> Bool {
+        guard !shortcutsBlocked, state == .running, !following.canCue, let prepared else { return false }
+        let now = PerformanceAudio.hostSeconds
+        audio.setRate(prepared.nudgeTempo(by: bpm, at: elapsed(host: now), currentRate: audio.playbackRate, time: now))
+        return true
+    }
+
     func snapshot(displayHost: Double) -> ConductorSnapshot { ConductorSnapshot(time:elapsed(host:displayHost),segmentStart:segmentStart,timing:prepared?.timing,state:state) }
     func advanceBoundary() {
         if following.active { following.tick(); return }
         guard state == .running, let prepared else { return }
         let at = audio.position()
-        let rate = prepared.practice.sourceRate(at: at)
+        let rate = prepared.playbackRate(at: at)
         if audio.playbackRate != rate { audio.setRate(rate) }
         if at >= segmentEnd {
             position = segmentEnd
@@ -321,7 +336,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         }
     }
     private func begin(_ segment: AudioSegment, immediate: Bool) throws {
-        audio.setRate(prepared?.practice.sourceRate(at: segment.position) ?? 1)
+        audio.setRate(prepared?.playbackRate(at: segment.position) ?? 1)
         try audio.play(segment,immediate:immediate)
         segmentStart = segment.position; position = segment.position; segmentEnd = segment.end; state = .running
         message = "Performing."

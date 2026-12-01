@@ -190,9 +190,21 @@ final class PracticeTempoTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(20))
             }
             XCTAssertEqual(model.audio.playbackRate, 0.9, accuracy: 0.0001)
+            XCTAssertTrue(model.nudgeTempo(by: 1))
+            model.advanceBoundary()
+            XCTAssertEqual(try XCTUnwrap(model.currentPlaybackBPM), 109, accuracy: 0.001)
+            XCTAssertTrue(model.nudgeTempo(by: -1))
+            XCTAssertTrue(model.nudgeTempo(by: -1))
+            XCTAssertEqual(try XCTUnwrap(model.currentPlaybackBPM), 107, accuracy: 0.001)
             XCTAssertEqual(model.elapsed(), model.audio.position(), accuracy: 0.003)
             model.pause()
             XCTAssertEqual(model.state, .paused)
+            XCTAssertNil(model.currentPlaybackBPM)
+            XCTAssertFalse(model.nudgeTempo(by: 1))
+            model.toggle()
+            while model.state == .starting { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(try XCTUnwrap(model.currentPlaybackBPM), 107, accuracy: 0.001)
+            model.pause()
         }
     }
 
@@ -202,6 +214,40 @@ final class PracticeTempoTests: XCTestCase {
             audio.setRate(combinedRate)
             XCTAssertEqual(audio.playbackRate, combinedRate, accuracy: 1e-8)
         }
+    }
+
+    @MainActor func testManualPaceSurvivesARestUntilFreshHornAttacksConfirmTempo() async throws {
+        let prepared = try FollowingFixture.prepared(), audio = FollowingTestAudio()
+        let score = try FollowingFixture.score(silentMeasures: 0, soloRestMeasures: [1])
+        let plan = try FollowingPlan(score: score, solo: FollowingFixture.solo, waits: [], cadenzas: [])
+        let diagnostics = FollowingDiagnostics(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var now = 0.0
+        let following = LiveFollowing(diagnostics: diagnostics, capture: FollowingTestInput(), clock: { now },
+                                     permission: { true }, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        following.tolerance = 0
+        try await following.start(prepared: prepared, plan: plan, audio: audio, position: 0)
+        defer { following.stop() }
+        for frame in 1...750 {
+            now = Double(frame) / 100
+            audio.sourcePosition += 0.01 * (audio.rates.last ?? 1)
+            following.tick()
+            let q = prepared.practice.quarter(at: audio.sourcePosition)
+            let note = now < prepared.timing.prepSeconds ? nil : plan.notes.first { $0.startQuarter <= q && q < $0.endQuarter }
+            following.observe(pitch: note?.pitch, time: now)
+            if frame == 255 {
+                // The previous match is still recent when the player taps ↑.
+                let rate = prepared.nudgeTempo(by: 1, at: audio.sourcePosition, currentRate: try XCTUnwrap(audio.rates.last), time: now)
+                audio.setRate(rate)
+            }
+            if frame > 255 && q < 8 {
+                XCTAssertEqual(try XCTUnwrap(audio.rates.last) * 120, 121, accuracy: 0.001)
+            }
+        }
+        XCTAssertNil(prepared.manualTempo)
+        XCTAssertEqual(try XCTUnwrap(audio.rates.last), 1, accuracy: 0.001)
+        let report = try FollowingDiagnostic.decode(XCTUnwrap(diagnostics.report).encoded())
+        XCTAssertTrue(report.controls?.contains { $0.input.manualRate != nil } == true)
+        XCTAssertTrue(report.replayControls().isEmpty)
     }
 
     @MainActor func testFollowingRestartsAtMarkedPaceAndAdaptsAroundThatBaseline() async throws {

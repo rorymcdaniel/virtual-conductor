@@ -72,6 +72,10 @@ public enum FollowingRehearsal {
         }
         var position = history.scoreTime(at: first.time) ?? report.midi.seconds(atQuarter: first.expectedQuarter)
         history = AccompanimentPositions()
+        let controls = report.controls ?? []
+        var controlIndex = 0
+        var manualRate: Double?
+        var rate = controller.rate
         var previous = first.time
         var minimum = Double.infinity, maximum = -Double.infinity, checked = 0
         var attackErrors: [Double] = []
@@ -80,7 +84,11 @@ public enum FollowingRehearsal {
         for observation in observations {
             let delta = observation.time - previous
             guard delta >= 0 && delta <= 0.25 else { throw MusicalError("Rehearsal observations contain a timing discontinuity.") }
-            position += delta * controller.rate
+            position += delta * rate
+            while controlIndex < controls.count && controls[controlIndex].time <= observation.time {
+                manualRate = controls[controlIndex].input.manualRate
+                controlIndex += 1
+            }
             history.record(host: observation.time, score: position)
             let quarter = report.midi.quarter(atSeconds: position)
             if let index = tracker.observe(pitch: observation.pitch, time: observation.time, notes: report.notes,
@@ -92,8 +100,9 @@ public enum FollowingRehearsal {
                 }
             }
             let input = FollowingTempoInput.accompanied(delta: min(0.1, delta), tolerance: report.tolerance/100,
-                tracker: tracker, notes: report.notes, midi: report.midi, scoreTime: position, time: observation.time)
-            let rate = controller.update(input)
+                tracker: tracker, notes: report.notes, midi: report.midi, scoreTime: position, time: observation.time,
+                manualRate: manualRate)
+            rate = controller.update(input)
             if observation.time >= checkTime { minimum = min(minimum, rate); maximum = max(maximum, rate); checked += 1 }
             previous = observation.time
         }

@@ -37,17 +37,19 @@ public struct FollowingTempoInput: Codable, Sendable {
     public let phaseError: Double
     public let age: Double
     public let reliable: Bool
+    public let manualRate: Double?
     public let matchedAttackError: Double?
 
     public init(delta: Double, tolerance: Double, trackedRate: Double, phaseError: Double, age: Double,
-                reliable: Bool, matchedAttackError: Double? = nil) {
+                reliable: Bool, matchedAttackError: Double? = nil, manualRate: Double? = nil) {
+        self.manualRate = manualRate
         self.delta = delta; self.tolerance = tolerance; self.trackedRate = trackedRate
         self.phaseError = phaseError; self.age = age; self.reliable = reliable
         self.matchedAttackError = matchedAttackError
     }
 
     public static func accompanied(delta: Double, tolerance: Double, tracker: SoloTracker,
-                                   notes: [MIDINote], midi: MIDIFile, scoreTime: Double, time: Double) -> Self {
+                                   notes: [MIDINote], midi: MIDIFile, scoreTime: Double, time: Double, manualRate: Double? = nil) -> Self {
         let quarter = midi.quarter(atSeconds: scoreTime)
         let note = tracker.index.map { notes[$0] }
         let expectingSound = notes.contains { $0.startQuarter <= quarter && quarter < $0.endQuarter }
@@ -62,10 +64,12 @@ public struct FollowingTempoInput: Codable, Sendable {
                     phaseError: expectingSound ? error : 0,
                     age: !expectingSound && note != nil && age < 1.5 ? 0 : age,
                     reliable: tracker.hasReliableTempo,
-                    matchedAttackError: expectingSound ? tracker.corroboratedAttackError(for: note, at: time) : nil)
+                    matchedAttackError: expectingSound ? tracker.corroboratedAttackError(for: note, at: time) : nil,
+                    manualRate: manualRate)
     }
 
     public var reason: String {
+        if manualRate != nil { return "Holding manually adjusted tempo" }
         if isCorrectingPosition { return "Aligning with consecutive solo attacks" }
         if !reliable { return "Holding tempo: uncertain phrase" }
         if age >= FollowingTempo.recentMatchWindow { return "Holding tempo: no recent match" }
@@ -74,11 +78,12 @@ public struct FollowingTempoInput: Codable, Sendable {
     }
 
     public var isCorrectingPosition: Bool {
-        !reliable && matchedAttackError != nil && age < FollowingTempo.recentMatchWindow
+        manualRate == nil && !reliable && matchedAttackError != nil && age < FollowingTempo.recentMatchWindow
     }
-    public var isFollowingTempo: Bool { reliable && age < FollowingTempo.recentMatchWindow }
+    public var isFollowingTempo: Bool { manualRate == nil && reliable && age < FollowingTempo.recentMatchWindow }
     public var isHolding: Bool { !isFollowingTempo && !isCorrectingPosition }
     public var valid: Bool {
+        (manualRate.map { $0.isFinite && $0 > 0 } ?? true) &&
         delta.isFinite && delta >= 0 && tolerance.isFinite && (0...0.75).contains(tolerance) &&
         trackedRate.isFinite && (0.1...4).contains(trackedRate) && phaseError.isFinite &&
             (age.isFinite || age == .infinity) && (matchedAttackError?.isFinite ?? true)

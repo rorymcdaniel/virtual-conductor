@@ -181,7 +181,7 @@ extension InputCapture: FollowingInput {}
         guard let buffer = buffers[location] else { throw MusicalError("Following playback boundary is unavailable. Reset and start again.") }
         phase = .audio; audioEnd = buffer.end
         listeningSince = nil; lastExpectedSound = nil
-        audio.setRate(prepared.practice.sourceRate(at: location) * tempo.rate)
+        audio.setRate(prepared.playbackRate(at: location, followingRate: tempo.rate))
         try audio.play(buffer, immediate: !initial)
         status = .following; detail = "Following within ±\(Int(tolerance))%"
     }
@@ -239,7 +239,7 @@ extension InputCapture: FollowingInput {}
         defer {
             if active {
                 let atLimit: Bool
-                if case .audio = phase { atLimit = tolerance > 0 && abs(tempo.rate - 1) >= tolerance / 100 - 0.002 }
+                if case .audio = phase { atLimit = prepared.manualTempo == nil && tolerance > 0 && abs(tempo.rate - 1) >= tolerance / 100 - 0.002 }
                 else { atLimit = false }
                 if !remainingReportMeasures.isEmpty, position >= prepared.timing.prepSeconds,
                    let measure = prepared.timing.position(position).measure,
@@ -269,14 +269,14 @@ extension InputCapture: FollowingInput {}
                     return
                 }
                 let baseRate = prepared.practice.sourceRate(at: position)
-                guard position >= prepared.timing.prepSeconds else { audio.setRate(baseRate); return }
+                guard position >= prepared.timing.prepSeconds else { audio.setRate(prepared.playbackRate(at: position)); return }
                 let planned = prepared.practice.planned
                 let q = quarter(position)
                 if prepared.timing.scoreTime(performanceSeconds: position) - prepared.midi.seconds(atQuarter: q) > 1e-6 {
                     listeningSince = nil
                     writtenRest = true
                     accompanimentPositions = AccompanimentPositions()
-                    audio.setRate(baseRate * tempo.rate)
+                    audio.setRate(prepared.playbackRate(at: position, followingRate: tempo.rate))
                     // The score is already at the entrance while the WAV is
                     // still playing its pause. Let its release ring until the
                     // soloist cues the next segment with the principal note.
@@ -299,7 +299,8 @@ extension InputCapture: FollowingInput {}
                     listeningSince = nil
                 }
                 let input = FollowingTempoInput.accompanied(delta: delta, tolerance: tolerance / 100, tracker: tracker,
-                    notes: plan.notes, midi: planned, scoreTime: scoreTime, time: now)
+                    notes: plan.notes, midi: planned, scoreTime: scoreTime, time: now,
+                    manualRate: prepared.manualTempo.map { PerformanceAudio.supportedRate(baseRate * $0.rate) / baseRate })
                 let before = tempo
                 let rate = tempo.update(input)
                 audio.setRate(baseRate * rate)
@@ -311,6 +312,8 @@ extension InputCapture: FollowingInput {}
                     status = .lost; detail = "Keeping moving · listening for your position"
                 } else if writtenRest {
                     status = .following; detail = "Written solo rest · keeping the pulse"
+                } else if input.manualRate != nil {
+                    status = .following; detail = "Holding your adjusted tempo"
                 } else if input.isCorrectingPosition {
                     status = .following; detail = "Aligning with your note attacks"
                 } else if input.isHolding {
@@ -475,6 +478,10 @@ extension InputCapture: FollowingInput {}
                                              free: free, throughQuarter: lastQuarter, rearticulated: rearticulated,
                                              matched: matched, rate: tracker.rate, phase: String(describing: phase), level: level))
         guard let matched else { return }
+        if case .audio = phase, let manual = prepared.manualTempo,
+           tracker.hasReliableTempo(since: manual.since) {
+            prepared.manualTempo = nil
+        }
         let q = plan.notes[matched].startQuarter
         do {
             switch phase {

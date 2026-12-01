@@ -43,6 +43,20 @@ struct MainView: View {
             if !model.clean { header }
             FollowingBanner(following: model.following)
             ConductorSurface(model: model).frame(maxWidth: .infinity, maxHeight: .infinity).frame(minHeight: 240)
+                .overlay(alignment: .bottom) {
+                    if model.state == .running {
+                        TimelineView(.periodic(from: .now, by: 0.15)) { _ in
+                            if let bpm = model.currentPlaybackBPM {
+                                Text("\(Int(bpm.rounded())) BPM")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel("Playback tempo, \(Int(bpm.rounded())) beats per minute")
+                                    .help("Up or Down Arrow adjusts playback by 1 BPM")
+                            }
+                        }
+                        .padding(.bottom, 5)
+                    }
+                }
             if model.clean {
                 HStack(spacing: 12) {
                     transportButtons
@@ -200,7 +214,7 @@ struct MainView: View {
                         .lineLimit(1).truncationMode(.middle).help("\(midi.path)\n\(wav.path)")
                     Spacer()
                     TimelineView(.periodic(from: .now, by: 0.2)) { _ in
-                        if let practice = model.prepared?.practice { Text(String(format:"♩ = %.1f",practice.bpm(atQuarter: practice.quarter(at: model.elapsed())))).monospacedDigit() }
+                        if model.state != .running, let practice = model.prepared?.practice { Text(String(format:"♩ = %.1f",practice.bpm(atQuarter: practice.quarter(at: model.elapsed())))).monospacedDigit() }
                     }
                 }.font(.caption2).foregroundStyle(.secondary)
             }

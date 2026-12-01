@@ -12,6 +12,8 @@ final class PreparedPerformance {
     let midi: MIDIFile
     let timing: PerformanceTiming
     var practice: PracticeTempo
+    var manualTempo: (rate: Double, since: Double)?
+
     let source: AVAudioPCMBuffer
     let passages: [CompiledCadenza]
     let segments: [AudioSegment]
@@ -34,6 +36,17 @@ final class PreparedPerformance {
             return try Self.makeSegment(source: source, timing: timing, position: bounds.0, end: bounds.1, ringOutUntil: release)
         }
     }
+    func playbackRate(at position: Double, followingRate: Double = 1) -> Double {
+        PerformanceAudio.supportedRate(practice.sourceRate(at: position) * (manualTempo?.rate ?? followingRate))
+    }
+
+    func nudgeTempo(by bpm: Double, at position: Double, currentRate: Double, time: Double) -> Double {
+        let sourceBPM = midi.tempo(atQuarter: practice.quarter(at: position))
+        let newRate = PerformanceAudio.supportedRate(currentRate + bpm / sourceBPM)
+        manualTempo = (newRate / practice.sourceRate(at: position), time)
+        return newRate
+    }
+
     /// A cadenza may be placed in sounding audio: never play arbitrarily far into
     /// the skipped passage when no quiet gap can be found.
     static func cadenzaReleaseEnd(_ passage: CompiledCadenza, timing: PerformanceTiming) -> Double {
@@ -204,12 +217,13 @@ final class PreparedPerformance {
     func position(host: Double = PerformanceAudio.hostSeconds) -> Double {
         clockPosition + max(0, host - clockHost) * playbackRate
     }
+    nonisolated static func supportedRate(_ rate: Double) -> Double { min(32, max(1.0 / 32, rate)) }
     func setRate(_ rate: Double) {
         let now = Self.hostSeconds
         clockPosition = position(host: now); clockHost = max(now, clockHost)
         // The practice pace and the following adjustment multiply. Use the
         // time-pitch unit’s supported range for their combined source rate.
-        playbackRate = min(32, max(1.0 / 32, rate)); timePitch.rate = Float(playbackRate)
+        playbackRate = Self.supportedRate(rate); timePitch.rate = Float(playbackRate)
     }
     /// Appending an already prepared adjacent buffer preserves continuous rendering.
     func append(_ segment: AudioSegment) {
