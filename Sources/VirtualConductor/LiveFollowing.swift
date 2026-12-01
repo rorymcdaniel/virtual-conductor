@@ -55,6 +55,7 @@ extension InputCapture: FollowingInput {}
     private var entered = 0.0
     private var listeningSince: Double?
     private var lastExpectedSound: Double?
+    private var waitMismatchSince: Double?
     private static let trackingLossDelay = 1.5
     private var lastPitch: Int?
     private var lastObservation = 0.0
@@ -195,6 +196,7 @@ extension InputCapture: FollowingInput {}
         entered = clock()
         position = seconds(quarter)
         phase = .wait(quarter)
+        waitMismatchSince = nil
         tracker.reset(notes: notes, quarter: quarter, preservingSound: true)
         status = .waiting
         detail = "Play the expected entrance · Right Arrow to continue"
@@ -323,8 +325,10 @@ extension InputCapture: FollowingInput {}
                     status = .following; detail = "Following within ±\(Int(tolerance))%"
                 }
             case .wait:
-                if tracker.isPlayingGrace(at: now), now - lastObservation <= 0.5 { status = .waiting }
-                else if now - lastObservation > 0.5 || (lastPitch != nil && now - entered > 0.7) { status = .lost }
+                let mismatchDuration = waitMismatchSince.map { lastObservation - $0 } ?? 0
+                let wrongEntrance = now - entered > 0.7 && mismatchDuration >= 0.12
+                let waitStatus: FollowingStatus = now - lastObservation > 0.5 || wrongEntrance ? .lost : .waiting
+                if status != waitStatus { status = waitStatus }
             case .cadenza: break
             case .free(let range):
                 let planned = prepared.practice.planned
@@ -397,6 +401,7 @@ extension InputCapture: FollowingInput {}
         diagnostics.preserveIncident(reason, time: now)
         diagnostics.audioDiscontinuity()
         analyzer = nil; analysisSamples = 0; status = .lost
+        if case .wait = phase { waitMismatchSince = nil; lastObservation = -.infinity }
         // Keep sounding identity even immediately before a wait boundary:
         // discarding timing must never turn a held note into a new attack.
         if let plan, let prepared { tracker.reset(notes: plan.notes, quarter: max(prepared.timing.startQuarter, quarter(position)), preservingSound: true) }
@@ -474,6 +479,10 @@ extension InputCapture: FollowingInput {}
         let matched = tracker.observe(pitch: pitch, time: time, notes: plan.notes, expectedQuarter: expected,
                                       free: free, midi: prepared.practice.planned, rearticulated: rearticulated,
                                       throughQuarter: lastQuarter, accompanimentAtOnset: accompanimentPositions.scoreTime)
+        if case .wait = phase {
+            if pitch == nil || tracker.isPlayingGrace(at: time) { waitMismatchSince = nil }
+            else if waitMismatchSince == nil { waitMismatchSince = time }
+        }
         diagnostics.record(FollowingDecision(tracker: before, pitch: pitch, time: time, expectedQuarter: expected,
                                              free: free, throughQuarter: lastQuarter, rearticulated: rearticulated,
                                              matched: matched, rate: tracker.rate, phase: String(describing: phase), level: level))

@@ -143,6 +143,21 @@ import ConductorCore
         }
         XCTAssertEqual(following.status, .waiting)
         XCTAssertEqual(audio.played.count, plays)
+        // A breath and brief low pitch readings can separate the preceding
+        // note (the same pitch as the grace) from the actual ornament.
+        for frame in 0..<130 {
+            now += 0.01
+            following.observe(pitch: (65..<68).contains(frame) ? 35 : nil, time: now)
+            following.tick()
+            if frame == 67 || frame == 129 { XCTAssertEqual(following.status, .waiting) }
+        }
+        for _ in 0..<20 {
+            now += 0.01
+            following.observe(pitch: 60, time: now)
+            following.tick()
+        }
+        XCTAssertEqual(following.status, .waiting)
+        XCTAssertEqual(audio.played.count, plays)
         for _ in 0..<2 {
             now += 0.01
             following.observe(pitch: 58, time: now)

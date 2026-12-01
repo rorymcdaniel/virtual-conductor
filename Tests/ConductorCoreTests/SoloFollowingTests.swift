@@ -852,6 +852,16 @@ final class SoloFollowingTests: XCTestCase {
         XCTAssertEqual(audio.played.count, 2)
         audio.sourcePosition = prepared.timing.prepSeconds + 0.5; now = 1; following.tick()
         XCTAssertEqual(following.status, .waiting)
+        // Missing input and sustained wrong notes still warn at an explicit wait.
+        now += 1; following.tick()
+        XCTAssertEqual(following.status, .lost)
+        for _ in 0..<20 {
+            now += 0.01
+            following.observe(pitch: 64, time: now)
+            following.tick()
+        }
+        XCTAssertEqual(following.status, .lost)
+        XCTAssertEqual(audio.played.count, 2)
         following.cue()
         XCTAssertEqual(audio.played.last?.position, 1)
         following.stop(); XCTAssertFalse(input.ready)
