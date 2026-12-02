@@ -336,6 +336,14 @@ public struct SoloTracker: Codable, Sendable {
            continuesPhrase(at: onset, next: next, alternative: nearest, notes: notes, midi: midi) {
             recognized = next
         }
+        // A brief loss of pitch during a held note can look like a fresh
+        // attack. If the orchestra is still on that note, a later repetition
+        // across intervening notes needs more evidence than the same pitch.
+        if !free, let index, let match = recognized, match > next,
+           notes[index].pitch == pitch, onset - lastMatch < 0.08,
+           expectedQuarter < notes[index].endQuarter {
+            recognized = index
+        }
         if recognized == nil, free, throughQuarter.isFinite {
             recognized = recoverPhrase(pitch: pitch, notes: notes, next: next, through: throughQuarter)
             if recognized != nil { anchors = [] }
@@ -349,10 +357,10 @@ public struct SoloTracker: Codable, Sendable {
             }
             return nil
         }
-        if !free, !repeatedAccent, let index, match > next,
-           isBriefPassingPitch(index: index, next: next, match: match, onset: onset, time: time,
-                               notes: notes, midi: midi) {
-            // Retry on the next frame if the intermediate pitch actually holds.
+        if !free, !repeatedAccent, let index, match >= next,
+           needsPitchConfirmation(index: index, next: next, match: match, onset: onset, time: time,
+                                  expectedQuarter: expectedQuarter, notes: notes, midi: midi) {
+            // Retry on the next frame if the candidate holds.
             previousPitch = previousStablePitch
             return nil
         }
@@ -445,19 +453,29 @@ public struct SoloTracker: Codable, Sendable {
         return abs(notes[ordinary].startQuarter - quarter) < abs(notes[grace].startQuarter - quarter) ? nil : grace
     }
 
-    private func isBriefPassingPitch(index: Int, next: Int, match: Int, onset: Double, time: Double,
-                                     notes: [MIDINote], midi: MIDIFile) -> Bool {
-        let current = notes[index], expected = notes[next], later = notes[match]
-        guard time - onset < 0.06, current.endQuarter + 1e-7 >= expected.startQuarter,
-              min(current.pitch, expected.pitch) < later.pitch,
-              later.pitch < max(current.pitch, expected.pitch) else { return false }
-        // From the soloist's last attack, is this still closer to the next
-        // written onset? The orchestra may already be near the later note.
-        let projected = midi.seconds(atQuarter: current.startQuarter) + (onset - lastAttack) * rate
+    private func needsPitchConfirmation(index: Int, next: Int, match: Int, onset: Double, time: Double,
+                                        expectedQuarter: Double, notes: [MIDINote], midi: MIDIFile) -> Bool {
+        let elapsed = onset - lastAttack
+        guard time - onset < 0.06, match > next || elapsed < 0.06 else { return false }
+        let current = notes[index], expected = notes[next], candidate = notes[match]
+        guard current.endQuarter + 1e-7 >= expected.startQuarter else { return false }
+        let candidateTime = midi.seconds(atQuarter: candidate.startQuarter)
+        let duration = (midi.seconds(atQuarter: candidate.endQuarter) - candidateTime) / rate
+        guard time - onset < duration / 2 else { return false }
+
+        let currentTime = midi.seconds(atQuarter: current.startQuarter)
         let nextTime = midi.seconds(atQuarter: expected.startQuarter)
-        let laterTime = midi.seconds(atQuarter: later.startQuarter)
-        let duration = (midi.seconds(atQuarter: later.endQuarter) - laterTime) / rate
-        return projected < (nextTime + laterTime) / 2 && time - onset < duration / 2
+        // A brief pitch flicker just after an attack can resemble the next
+        // sixteenth. Allow the candidate to establish itself if it persists.
+        if elapsed < min(0.06, (nextTime - currentTime) / (3 * rate)) { return true }
+        // Confirm a skip when both clocks still favor the intervening note.
+        // A pitch on the way from the current note to the next is ambiguous
+        // even when the orchestra has already reached the later note.
+        let midpoint = (nextTime + candidateTime) / 2
+        guard match > next, currentTime + elapsed * rate < midpoint else { return false }
+        let betweenPitches = min(current.pitch, expected.pitch) < candidate.pitch &&
+            candidate.pitch < max(current.pitch, expected.pitch)
+        return betweenPitches || midi.seconds(atQuarter: expectedQuarter) < midpoint
     }
 
     private func continuesPhrase(at onset: Double, next: Int, alternative: Int, notes: [MIDINote], midi: MIDIFile) -> Bool {

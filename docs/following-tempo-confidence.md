@@ -205,3 +205,34 @@ position error at the same two attacks fell from 1.56 beats to 1.11 beats.
 The orchestra was already ahead entering the excerpt. The private cases are
 in `.scratch/nov28-slowdown/rehearsal.json`. Live playing feel remains to be
 checked on the horn.
+
+## Sixteenth-note figures and late long notes (2026-12-02)
+
+In the Strauss rehearsal, a 30 ms pitch change just after the measure 163
+downbeat advanced the tracker to the next sixteenth. In measure 164, a 40 ms
+transition from the first sixteenth resembled the fourth. During accompanied
+playing, the tracker now briefly confirms an implausibly early pitch change.
+The confirmation is capped at 60 ms and half the candidate note's duration.
+A confirmed note keeps its original onset. After a brief pitch dropout, the
+tracker can continue the sounding note when the orchestra is still there and
+reaching the same pitch later would require skipping intervening notes.
+
+With the recorded accompaniment positions, both the saved observations and
+fresh analysis of the microphone audio matched 12 of the 14 written attacks
+in score order across measures 163–164. Two attacks remained unconfirmed.
+The earlier tracker jumped forward and backward in both measures. Median
+timing error in the continuous audio replay remained about 0.30 beats.
+
+In measures 179–182 the orchestra got ahead of the horn on longer notes.
+Two consecutive attacks more than 200 ms behind can now ease playback within
+the existing four-percentage-point position correction. This requires at
+least 600 ms between attacks and spacing within 12% of the established pulse.
+A skipped note, a written rest between the attacks, or a single late entrance
+cannot supply that evidence. A new phrase tempo still needs independent
+confirmation.
+
+Continuous replay recognized the same ten attacks and reduced median timing
+error from 0.344 to 0.293 beats. The measure 78–81 audio replay matched all
+18 attacks with a median error of 0.090 beats in both versions. These are
+software measurements. Listening through the headphones in a fresh rehearsal
+remains the check on musical feel.

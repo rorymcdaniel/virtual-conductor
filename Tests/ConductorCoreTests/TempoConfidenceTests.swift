@@ -77,6 +77,55 @@ final class TempoConfidenceTests: XCTestCase {
         XCTAssertEqual(tracker.rate, 0.5 / 0.6, accuracy: 0.02)
     }
 
+    func testShortPitchChangesAtTheStartOfASixteenthFigureKeepItsWrittenOrder() throws {
+        let midi = try FollowingFixture.midi()
+        let notes = [66, 65, 66, 63].enumerated().map { index, pitch in
+            MIDINote(pitch: pitch, startQuarter: Double(index) / 4, endQuarter: Double(index + 1) / 4)
+        }
+        // At 120 BPM each sixteenth lasts 125 ms. The pitch briefly dips
+        // immediately after the downbeat, then overshoots the second note.
+        let readings = [(66, 2), (65, 3), (66, 6), (63, 4), (65, 10), (66, 13), (63, 12)]
+        var tracker = SoloTracker(), frame = 0
+        var matches: [Int] = []
+        for (pitch, count) in readings {
+            for _ in 0..<count {
+                let time = Double(frame) / 100
+                if let match = tracker.observe(pitch: pitch, time: time, notes: notes,
+                    expectedQuarter: 2 * time, free: false, midi: midi) {
+                    matches.append(match)
+                }
+                frame += 1
+            }
+        }
+        XCTAssertEqual(matches, Array(notes.indices))
+    }
+
+    func testBriefDropoutOnAnEarlyNoteDoesNotAdvanceToItsLaterRepetition() throws {
+        let midi = try FollowingFixture.midi()
+        let notes = [60, 62, 64, 66, 65, 66].enumerated().map { i, pitch in
+            let q = i < 3 ? Double(i) : 3 + Double(i - 3) / 4
+            return MIDINote(pitch: pitch, startQuarter: q, endQuarter: q + (i < 3 ? 1 : 0.25))
+        }
+        var tracker = SoloTracker(), matches: [Int] = []
+        for frame in 0..<200 {
+            let time = Double(frame) / 100
+            let pitch: Int?
+            switch frame {
+            case 0..<50: pitch = 60
+            case 50..<100: pitch = 62
+            case 100..<150: pitch = 64
+            case 166..<169: pitch = nil
+            case 180..<193: pitch = 65
+            default: pitch = 66
+            }
+            if let match = tracker.observe(pitch: pitch, time: time, notes: notes,
+                expectedQuarter: 2 * time - 0.45, free: false, midi: midi) {
+                matches.append(match)
+            }
+        }
+        XCTAssertEqual(matches, Array(notes.indices))
+    }
+
     func testSustainedSkipCanStillAdvanceAfterAnEarlyPitchTransition() throws {
         let midi = try FollowingFixture.midi()
         let notes = [60, 65, 62].enumerated().map { i, pitch in
