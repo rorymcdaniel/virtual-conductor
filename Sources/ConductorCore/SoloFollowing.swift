@@ -157,12 +157,24 @@ public struct SoloTracker: Codable, Sendable {
         hasReliableTempo && anchors.count >= 2 && anchors[anchors.count - 2].hostTime > time
     }
 
-    // Use the smallest offset supported by three successive attacks. Repeated
-    // frames of a held note can refresh pitch confidence but cannot add votes.
+    // Repeated frames of a held note can refresh pitch confidence but cannot
+    // supply additional evidence of a position error.
     func corroboratedAttackError(for note: MIDINote?, at time: Double) -> Double? {
         guard gracePrincipal == nil, let note, candidatePitch == note.pitch,
               candidateCount >= 2, time - lastAttack < 1.5 else { return nil }
-        return corroboratedOffset
+        if let offset = corroboratedOffset { return offset }
+        // Two late long notes can justify a small position correction if
+        // their spacing still agrees with the established pulse. Their timing
+        // alone cannot confirm a new tempo.
+        guard !hasReliableTempo, anchors.count >= 2 else { return nil }
+        let first = anchors[anchors.count - 2], last = anchors[anchors.count - 1]
+        guard let firstError = first.attackError, let lastError = last.attackError,
+              max(firstError, lastError) < -0.20 else { return nil }
+        let elapsed = last.hostTime - first.hostTime
+        guard elapsed >= 0.6 else { return nil }
+        let playedRate = (last.scoreTime - first.scoreTime) / elapsed
+        guard abs(playedRate / rate - 1) <= 0.12 else { return nil }
+        return max(firstError, lastError)
     }
 
     private var corroboratedOffset: Double? {

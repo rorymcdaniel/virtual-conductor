@@ -53,6 +53,36 @@ final class NaturalFollowingTests: XCTestCase {
         }
     }
 
+    func testTwoLateLongNotesAtTheEstablishedPulseCanEasePlaybackBeforeANewTempoIsKnown() throws {
+        let midi = try FollowingFixture.midi()
+        let notes = (0..<4).map {
+            MIDINote(pitch: 60 + $0, startQuarter: Double(2 * $0), endQuarter: Double(2 * $0 + 2))
+        }
+        func rateAfterSecondAttack(spacing: Double, secondIndex: Int, offset: Double) -> Double {
+            var tracker = SoloTracker(), tempo = FollowingTempo()
+            for (index, onset) in [(0, 0.0), (secondIndex, spacing)] {
+                for frame in 0..<40 {
+                    let elapsed = Double(frame) / 100
+                    let time = onset + elapsed
+                    let position = midi.seconds(atQuarter: notes[index].startQuarter) + offset + elapsed
+                    tracker.observe(pitch: notes[index].pitch, time: time, notes: notes,
+                        expectedQuarter: midi.quarter(atSeconds: position), free: false, midi: midi,
+                        accompanimentAtOnset: { position + $0 - time })
+                    let input = FollowingTempoInput.accompanied(delta: 0.01, tolerance: 0.3,
+                        tracker: tracker, notes: notes, midi: midi, scoreTime: position, time: time)
+                    _ = tempo.update(input)
+                    XCTAssertFalse(tracker.hasReliableTempo)
+                    if index == 0 { XCTAssertEqual(tempo.rate, 1) }
+                }
+            }
+            return tempo.rate
+        }
+        XCTAssertLessThan(rateAfterSecondAttack(spacing: 1, secondIndex: 1, offset: 0.30), 0.98)
+        XCTAssertEqual(rateAfterSecondAttack(spacing: 1.45, secondIndex: 1, offset: 0.30), 1)
+        XCTAssertEqual(rateAfterSecondAttack(spacing: 2, secondIndex: 2, offset: 0.30), 1)
+        XCTAssertEqual(rateAfterSecondAttack(spacing: 1, secondIndex: 1, offset: 0.05), 1)
+    }
+
     func testPositionRecoveryCannotTurnSteadyPlayingIntoALargeTempoChange() {
         for error in [-0.5, 0.5] {
             var tempo = FollowingTempo()
