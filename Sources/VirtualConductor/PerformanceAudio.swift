@@ -37,7 +37,8 @@ final class PreparedPerformance {
         }
     }
     func playbackRate(at position: Double, followingRate: Double = 1) -> Double {
-        PerformanceAudio.supportedRate(practice.sourceRate(at: position) * (manualTempo?.rate ?? followingRate))
+        let fixed = practice.isFixed(atQuarter: practice.quarter(at: position))
+        return PerformanceAudio.supportedRate(practice.sourceRate(at: position) * (fixed ? 1 : manualTempo?.rate ?? followingRate))
     }
 
     func nudgeTempo(by bpm: Double, at position: Double, currentRate: Double, time: Double) -> Double {

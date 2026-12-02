@@ -253,7 +253,8 @@ final class PracticeTempoTests: XCTestCase {
     @MainActor func testFollowingRestartsAtMarkedPaceAndAdaptsAroundThatBaseline() async throws {
         let base = try FollowingFixture.prepared(), input = FollowingTestInput(), audio = FollowingTestAudio()
         let prepared = try PreparedPerformance(midi: base.midi, source: base.source, preparation: 0, passages: [],
-            startMeasure: 2, tempoMarks: [.init(quarter: 0, bpm: 90), .init(quarter: 10, bpm: 120)])
+            startMeasure: 2, tempoMarks: [.init(quarter: 0, bpm: 90), .init(quarter: 10, bpm: 100, fixed: true),
+                                         .init(quarter: 11.5, bpm: 120)])
         let plan = try FollowingPlan(score: FollowingFixture.score(silentMeasures: 0), solo: FollowingFixture.solo, waits: [], cadenzas: [])
         let diagnostics = FollowingDiagnostics(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         var now = 0.0
@@ -277,6 +278,12 @@ final class PracticeTempoTests: XCTestCase {
             XCTAssertTrue(try XCTUnwrap(diagnostics.report).replay().isEmpty)
             audio.sourcePosition = prepared.timing.performanceTime(scoreSeconds: prepared.midi.seconds(atQuarter: 10.1))
             following.tick()
+            XCTAssertEqual(try XCTUnwrap(audio.rates.last) * 120, 100, accuracy: 1e-8)
+            XCTAssertFalse(prepared.practice.isFixed(atQuarter: 11.5))
+            XCTAssertTrue(prepared.practice.isFixed(atQuarter: 11.49))
+            audio.sourcePosition = prepared.timing.performanceTime(scoreSeconds: prepared.midi.seconds(atQuarter: 11.5))
+            following.tick()
+            XCTAssertEqual(try XCTUnwrap(diagnostics.report?.controls?.last).input.tolerance, 0.30)
             XCTAssertEqual(try XCTUnwrap(diagnostics.report?.controls?.last).plannedBPM, 120)
             XCTAssertGreaterThan(try XCTUnwrap(audio.rates.last), 0.9)
             following.stop()

@@ -48,8 +48,8 @@ struct MainView: View {
                         TimelineView(.periodic(from: .now, by: 0.15)) { _ in
                             if let bpm = model.currentPlaybackBPM {
                                 Text("\(Int(bpm.rounded())) BPM")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: 22, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(.primary)
                                     .accessibilityLabel("Playback tempo, \(Int(bpm.rounded())) beats per minute")
                                     .help("Up or Down Arrow adjusts playback by 1 BPM")
                             }
@@ -62,6 +62,7 @@ struct MainView: View {
                     transportButtons
                     Divider().frame(height: 22)
                     measureControls
+                    tempoButton
                     if !measureError.isEmpty { Text(measureError).font(.caption).foregroundStyle(.orange) }
                     Spacer()
                     Button("Show controls") { model.clean = false }.help("Show setup controls · H")
@@ -134,6 +135,11 @@ struct MainView: View {
             .help("Prepare a fresh start at this measure")
     }
 
+    private var tempoButton: some View {
+        Button("Set tempo…") { model.tempoOpen = true }.disabled(!editable)
+            .help("Set BPM at a measure and beat")
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
@@ -146,7 +152,7 @@ struct MainView: View {
             }
             HStack(spacing: 10) {
                 measureControls
-                Button("Practice tempo…") { model.tempoOpen = true }.disabled(!editable)
+                tempoButton
                 Divider().frame(height: 22)
                 Stepper(value: $model.preparation, in: 0...99) {
                     Text("Preparation: \(model.preparation) \(model.preparation == 1 ? "measure" : "measures")").monospacedDigit()

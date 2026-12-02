@@ -6,12 +6,14 @@ struct PracticeTempoView: View {
     @State private var measure: String
     @State private var beat: String
     @State private var bpm: String
+    @State private var fixed: Bool
     @State private var error = ""
     @State private var undoDeletes: [PracticeTempo.Edits] = []
 
     init(model: PerformanceModel) {
         self.model = model
         let q = model.tempoEditorQuarter
+        _fixed = State(initialValue: model.prepared?.practice.isFixed(atQuarter: q) ?? false)
         _measure = State(initialValue: String(Int(q / 4) + 1))
         _beat = State(initialValue: Self.number(q.truncatingRemainder(dividingBy: 4) + 1, precision: 7))
         _bpm = State(initialValue: Self.number(model.prepared?.practice.bpm(atQuarter: q) ?? 120))
@@ -61,6 +63,7 @@ struct PracticeTempoView: View {
                 Text("BPM")
             }
             .textFieldStyle(.roundedBorder)
+            Toggle("Hold this exact BPM until the next tempo marking", isOn: $fixed)
             if let q = quarter, let practice = model.prepared?.practice {
                 if let next = practice.nextMark(after: q) {
                     Text("Applies until \(Self.location(next).lowercased()), where ♩ = \(Self.number(practice.bpm(atQuarter: next))).")
@@ -87,13 +90,14 @@ struct PracticeTempoView: View {
                         error = "Enter a measure in this score, a beat from 1 up to (but below) 5, and a tempo in BPM."
                         return
                     }
-                    save(practice.marks.filter { $0.quarter != q } + [PracticeTempoMark(quarter: q, bpm: value)])
+                    save(practice.marks.filter { $0.quarter != q } + [PracticeTempoMark(quarter: q, bpm: value, fixed: fixed)])
                 }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(24).frame(width: 680)
         .onChange(of: quarter) { _, q in
             error = ""
+            fixed = q.map { model.prepared?.practice.isFixed(atQuarter: $0) ?? false } ?? false
             if let q, let practice = model.prepared?.practice { bpm = Self.number(practice.bpm(atQuarter: q)) }
         }
     }

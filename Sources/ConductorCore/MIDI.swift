@@ -326,5 +326,9 @@ public extension MIDIFile {
 public struct PracticeTempoMark: Codable, Equatable, Sendable {
     public let quarter: Double
     public let bpm: Double
-    public init(quarter: Double, bpm: Double) { self.quarter = quarter; self.bpm = bpm }
+    /// Older saved practice marks permit live following.
+    public let fixed: Bool?
+    public init(quarter: Double, bpm: Double, fixed: Bool = false) {
+        self.quarter = quarter; self.bpm = bpm; self.fixed = fixed ? true : nil
+    }
 }

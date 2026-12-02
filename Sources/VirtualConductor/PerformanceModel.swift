@@ -288,6 +288,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     func nudgeTempo(by bpm: Double) -> Bool {
         guard !shortcutsBlocked, state == .running, !following.canCue, let prepared else { return false }
         let now = PerformanceAudio.hostSeconds
+        guard !prepared.practice.isFixed(atQuarter: prepared.practice.quarter(at: elapsed(host: now))) else { return false }
         audio.setRate(prepared.nudgeTempo(by: bpm, at: elapsed(host: now), currentRate: audio.playbackRate, time: now))
         return true
     }

@@ -300,17 +300,21 @@ extension InputCapture: FollowingInput {}
                 } else if let lastExpectedSound, now - lastExpectedSound >= Self.trackingLossDelay {
                     listeningSince = nil
                 }
-                let input = FollowingTempoInput.accompanied(delta: delta, tolerance: tolerance / 100, tracker: tracker,
+                let fixed = prepared.practice.isFixed(atQuarter: q)
+                if fixed { prepared.manualTempo = nil }
+                let input = FollowingTempoInput.accompanied(delta: delta, tolerance: fixed ? 0 : tolerance / 100, tracker: tracker,
                     notes: plan.notes, midi: planned, scoreTime: scoreTime, time: now,
                     manualRate: prepared.manualTempo.map { PerformanceAudio.supportedRate(baseRate * $0.rate) / baseRate })
                 let before = tempo
                 let rate = tempo.update(input)
                 audio.setRate(baseRate * rate)
                 let bpm = prepared.practice.bpm(atQuarter: q)
-                if expectingSound && input.isFollowingTempo { lastFollowedBPM = bpm * rate }
+                if !fixed && expectingSound && input.isFollowingTempo { lastFollowedBPM = bpm * rate }
                 diagnostics.recordControl(FollowingControlDecision(time: now, scoreTime: scoreTime,
                     plannedBPM: bpm, before: before, input: input, rate: rate))
-                if expectingSound, let listeningSince, now - max(listeningSince, tracker.lastMatch) > Self.trackingLossDelay {
+                if fixed {
+                    status = .following; detail = "Holding fixed practice tempo"
+                } else if expectingSound, let listeningSince, now - max(listeningSince, tracker.lastMatch) > Self.trackingLossDelay {
                     status = .lost; detail = "Keeping moving · listening for your position"
                 } else if writtenRest {
                     status = .following; detail = "Written solo rest · keeping the pulse"

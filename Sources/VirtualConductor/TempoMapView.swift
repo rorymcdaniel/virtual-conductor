@@ -26,7 +26,7 @@ struct TempoMapView: View {
             HStack {
                 Text("Tempo map").font(.headline)
                 Spacer()
-                if entries.contains(where: { $0.source == .practice }) {
+                if entries.contains(where: { $0.source == .practice || $0.source == .fixed }) {
                     Label("Practice marking", systemImage: "diamond.fill").font(.caption).foregroundStyle(.orange)
                 }
             }
@@ -35,7 +35,7 @@ struct TempoMapView: View {
                     LineMark(x: .value("Measure", 1 + entry.quarter / 4), y: .value("BPM", entry.bpm))
                         .interpolationMethod(.stepEnd)
                         .foregroundStyle(Color.mint)
-                    if entry.source == .practice {
+                    if entry.source == .practice || entry.source == .fixed {
                         PointMark(x: .value("Measure", 1 + entry.quarter / 4), y: .value("BPM", entry.bpm))
                             .symbol(.diamond).foregroundStyle(Color.orange)
                     }

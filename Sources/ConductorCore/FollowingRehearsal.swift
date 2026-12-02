@@ -74,6 +74,7 @@ public enum FollowingRehearsal {
         history = AccompanimentPositions()
         let controls = report.controls ?? []
         var controlIndex = 0
+        var tolerance = report.tolerance / 100
         var manualRate: Double?
         var rate = controller.rate
         var previous = first.time
@@ -86,6 +87,7 @@ public enum FollowingRehearsal {
             guard delta >= 0 && delta <= 0.25 else { throw MusicalError("Rehearsal observations contain a timing discontinuity.") }
             position += delta * rate
             while controlIndex < controls.count && controls[controlIndex].time <= observation.time {
+                tolerance = controls[controlIndex].input.tolerance
                 manualRate = controls[controlIndex].input.manualRate
                 controlIndex += 1
             }
@@ -99,7 +101,7 @@ public enum FollowingRehearsal {
                     attackErrors.append(abs(report.midi.quarter(atSeconds: atAttack) - report.notes[index].startQuarter))
                 }
             }
-            let input = FollowingTempoInput.accompanied(delta: min(0.1, delta), tolerance: report.tolerance/100,
+            let input = FollowingTempoInput.accompanied(delta: min(0.1, delta), tolerance: tolerance,
                 tracker: tracker, notes: report.notes, midi: report.midi, scoreTime: position, time: observation.time,
                 manualRate: manualRate)
             rate = controller.update(input)

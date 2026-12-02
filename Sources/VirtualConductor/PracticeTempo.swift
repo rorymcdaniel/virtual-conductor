@@ -14,6 +14,7 @@ struct PracticeTempo {
     let deleted: Set<Double>
     let boundaries: Set<Double>
     private let remainingBoundaries: Set<Double>
+    private let fixedPassages: [Range<Double>]
     let planned: MIDIFile
     let timing: PerformanceTiming
 
@@ -24,10 +25,14 @@ struct PracticeTempo {
         self.boundaries = boundaries
         remainingBoundaries = timing.midi.remainingTempoBoundaries(boundaries, deleted: deleted)
         planned = try timing.midi.applyingTempoMarks(marks, boundaries: boundaries, deleted: deleted)
+        let stops = remainingBoundaries.union(marks.map(\.quarter)).sorted()
+        fixedPassages = marks.filter { $0.fixed == true }.map { mark in
+            mark.quarter..<(stops.first { $0 > mark.quarter } ?? timing.midi.endQuarter)
+        }
     }
 
     struct Entry: Identifiable {
-        enum Source: String { case score = "Score", practice = "Practice", playback = "Tempo change" }
+        enum Source: String { case score = "Score", practice = "Practice", fixed = "Fixed BPM", playback = "Tempo change" }
         let quarter: Double
         let bpm: Double
         let source: Source
@@ -42,7 +47,9 @@ struct PracticeTempo {
         var result = [Entry]()
         for q in locations.sorted() where q >= 0 && q < planned.endQuarter {
             let bpm = bpm(atQuarter: q)
-            let source: Entry.Source = local.contains(q) ? .practice : boundaries.contains(q) || q == 0 ? .score : .playback
+            let source: Entry.Source
+            if local.contains(q) { source = isFixed(atQuarter: q) ? .fixed : .practice }
+            else { source = boundaries.contains(q) || q == 0 ? .score : .playback }
             if source != .playback || result.last?.bpm != bpm {
                 result.append(Entry(quarter: q, bpm: bpm, source: source))
             }
@@ -85,6 +92,8 @@ struct PracticeTempo {
     }
 
     func bpm(atQuarter q: Double) -> Double { planned.tempo(atQuarter: q) }
+
+    func isFixed(atQuarter q: Double) -> Bool { fixedPassages.contains { $0.contains(q) } }
 
     func sourceRate(at position: Double) -> Double {
         guard !marks.isEmpty || !deleted.isEmpty else { return 1 }
