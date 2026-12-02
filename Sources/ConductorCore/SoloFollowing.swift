@@ -453,8 +453,8 @@ public struct SoloTracker: Codable, Sendable {
         let interval = midi.seconds(atQuarter: notes[next].startQuarter) - midi.seconds(atQuarter: notes[index].startQuarter)
         let elapsed = onset - lastAttack
         let allowance = min(0.15, max(0.05, interval * 0.35))
-        guard abs(interval - elapsed * rate) <= allowance else { return false }
-        if let resolved = graceResolutionTime, onset - resolved <= 1.5 { return true }
+        if let resolved = graceResolutionTime, onset - resolved <= 1.5,
+           abs(interval - elapsed * rate) <= allowance { return true }
 
         // After a stretched note the orchestra can be nearer a later occurrence
         // of the pitch. Two successive intervals at the played pace distinguish
@@ -464,9 +464,14 @@ public struct SoloTracker: Codable, Sendable {
               notes[index].endQuarter + 1e-7 >= notes[next].startQuarter else { return false }
         let previous = anchors[anchors.count - 2], last = anchors[anchors.count - 1]
         let priorElapsed = last.hostTime - previous.hostTime
-        guard priorElapsed > 0 else { return false }
+        guard priorElapsed >= 0.12 else { return false }
         let priorRate = (last.scoreTime - previous.scoreTime) / priorElapsed
-        return abs(interval - elapsed * priorRate) <= allowance
+        guard (0.5...1.5).contains(priorRate) else { return false }
+        let alternativeInterval = midi.seconds(atQuarter: notes[alternative].startQuarter) - midi.seconds(atQuarter: notes[index].startQuarter)
+        let projected = elapsed * priorRate
+        let error = abs(interval - projected)
+        return error <= allowance ||
+            (error < abs(alternativeInterval - projected) && error <= max(0.18, interval * 0.5))
     }
 
     private static func phraseFit(_ phrase: ArraySlice<Anchor>) -> (rate: Double, consistent: Bool, attackCount: Int) {
@@ -557,7 +562,9 @@ public struct FollowingTempo: Codable, Sendable {
         // the extra pace as the orchestra catches up, inside the player's tolerance.
         let lead = input.isFollowingTempo ? input.matchedAttackError ?? 0 : 0
         let catchUpAllowance = max(positionAllowance, min(0.12, 0.5 * lead))
-        let correction = min(catchUpAllowance, max(-positionAllowance, error * 0.5))
+        let lag = input.isFollowingTempo ? -(input.matchedAttackError ?? 0) : 0
+        let slowDownAllowance = max(positionAllowance, min(0.12, 0.5 * lag))
+        let correction = min(catchUpAllowance, max(-slowDownAllowance, error * 0.5))
         let target = min(1 + bound, max(1 - bound, base + correction))
         // Once a quicker phrase is confirmed and the soloist is ahead, a slow
         // ramp would let the gap grow even after we know the new pulse.
