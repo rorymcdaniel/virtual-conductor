@@ -164,6 +164,23 @@ final class TempoConfidenceTests: XCTestCase {
         XCTAssertFalse(tracker.hasReliableTempo)
     }
 
+    func testOneStretchedBeatBetweenSteadyAttacksDoesNotSetASlowerPulse() throws {
+        let midi = try FollowingFixture.midi()
+        var tracker = SoloTracker()
+        let phrase = notes
+        var establishedRate = 0.0
+        // Only the fourth interval stretches, then the player resumes the pulse.
+        for (i, onset) in [0.0, 0.55, 1.12, 1.64, 2.34, 2.89].enumerated() {
+            for offset in [0.0, 0.01] {
+                tracker.observe(pitch: phrase[i].pitch, time: onset + offset, notes: phrase,
+                                expectedQuarter: Double(i), free: false, midi: midi)
+            }
+            XCTAssertEqual(tracker.index, i)
+            if i == 3 { establishedRate = tracker.rate }
+            if i >= 4 { XCTAssertEqual(tracker.rate, establishedRate) }
+        }
+    }
+
     func testSlowerPhraseAfterAStretchedNoteNeedsCorroboratingLateAttacks() throws {
         let midi = try FollowingFixture.midi()
         // Three late attacks can confirm a modest slowdown. An isolated

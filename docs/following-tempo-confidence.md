@@ -272,3 +272,28 @@ during the written rest in measure 169. The saved data ends at those incidents
 and contains no audio or batch timing to identify their cause. Future notices
 include the buffered duration and age of the newest sample when the batch was
 rejected. The replay measurements exclude physical input and output latency.
+
+## A single stretched beat in measure 33 (December 3)
+
+In the rehearsal capture, three successive quarter-note intervals lasted about
+590, 810 and 630 ms. Two overlapping three-attack estimates both included the
+810 ms beat. Each interpreted it as evidence for a slower pulse even though
+the neighboring beats were close to the established pace.
+
+When estimating a slowdown from just two intervals, the follower now holds its
+pace if one interval exceeds 125% of its expected duration and the other is
+under 105%. Each comparison uses the interval's written duration at the
+established pulse. A continuing slowdown can still establish a new tempo.
+
+In the measure 33 replay, from the next downbeat through the following dotted
+quarter, commanded tempo was 94–98 BPM, previously 83–86 BPM. Both microphone
+audio and saved pitch observations reproduced the change. On the audio replay
+the two checked attacks had a median position error of 0.17 beats, previously
+0.07. Across the longer measures 25–36 observation replay, both builds made
+56 matches and median error went from 0.16 to 0.17 beats.
+
+Another December 3 excerpt still reached 80 BPM on long notes around measure
+38. A change that released the position correction earlier worsened alignment
+in an earlier late-entry rehearsal and was set aside. An older measure 37–38
+replay also dips to 85.2% of planned tempo against its 86% lower bound on both
+builds. A fresh horn rehearsal remains the check on playing feel.

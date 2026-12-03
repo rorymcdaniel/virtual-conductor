@@ -389,7 +389,7 @@ public struct SoloTracker: Codable, Sendable {
         anchors.append(Anchor(scoreTime: scoreTime, hostTime: onset,
                               attackError: free || followsRestOrLoss ? nil : attackError))
         if onset - anchors[0].hostTime > 0.08 {
-            let fit = Self.phraseFit(anchors[...])
+            let fit = phraseFit(anchors[...])
             if free { rate = min(4, max(0.1, fit.rate)) }
             else {
                 // An uneven entrance can stay in the fitting window after the player
@@ -397,12 +397,12 @@ public struct SoloTracker: Codable, Sendable {
                 // confirm that pulse on their own, using the same timing checks.
                 var phrase = fit
                 if !phrase.consistent, anchors.count > 4 {
-                    phrase = Self.phraseFit(anchors.suffix(4))
+                    phrase = phraseFit(anchors.suffix(4))
                 }
                 // A stretched note can precede a steady slower pulse. Three
                 // onsets behind the orchestra also confirm the direction.
                 if !phrase.consistent, anchors.count > 3, (corroboratedOffset ?? 0) < 0 {
-                    let recent = Self.phraseFit(anchors.suffix(3))
+                    let recent = phraseFit(anchors.suffix(3))
                     if recent.rate < rate { phrase = recent }
                 }
                 let fitted = phrase.rate
@@ -508,7 +508,7 @@ public struct SoloTracker: Codable, Sendable {
             (error < abs(alternativeInterval - projected) && error <= max(0.18, interval * 0.5))
     }
 
-    private static func phraseFit(_ phrase: ArraySlice<Anchor>) -> (rate: Double, consistent: Bool, attackCount: Int) {
+    private func phraseFit(_ phrase: ArraySlice<Anchor>) -> (rate: Double, consistent: Bool, attackCount: Int) {
         guard let first = phrase.first, let last = phrase.last else { return (1, false, 0) }
         let count = Double(phrase.count)
         let meanHost = phrase.reduce(0) { $0 + ($1.hostTime - last.hostTime) } / count
@@ -522,9 +522,20 @@ public struct SoloTracker: Codable, Sendable {
         let fitted = covariance / variance
         guard phrase.count >= 3, last.hostTime - first.hostTime >= 0.6,
               fitted.isFinite, (0.1...4).contains(fitted) else { return (fitted, false, phrase.count) }
+        // Three attacks supply just two intervals. One stretched beat between
+        // otherwise steady attacks can bias both overlapping three-note fits.
+        let intervals = zip(phrase, phrase.dropFirst())
+        if phrase.count == 3, fitted < rate {
+            let relativeDurations = intervals.map { previous, current in
+                (current.hostTime - previous.hostTime) * rate / (current.scoreTime - previous.scoreTime)
+            }
+            if relativeDurations.contains(where: { $0 > 1.25 }), relativeDurations.contains(where: { $0 < 1.05 }) {
+                return (fitted, false, phrase.count)
+            }
+        }
         let coherent = phrase.allSatisfy {
             abs(($0.hostTime - last.hostTime) * fitted - ($0.scoreTime - last.scoreTime)) <= 0.10
-        } && zip(phrase, phrase.dropFirst()).allSatisfy { previous, current in
+        } && intervals.allSatisfy { previous, current in
             let predicted = (current.scoreTime - previous.scoreTime) / fitted
             let observed = current.hostTime - previous.hostTime
             return predicted > 0 && abs(observed - predicted) <= max(0.04, predicted * 0.25)
