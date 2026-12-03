@@ -3,9 +3,14 @@ import AppKit
 import UniformTypeIdentifiers
 import ConductorCore
 
+private enum ExportAction: String {
+    case load = "Load new exports", add = "Add version", revision = "Add revision", duplicate = "Duplicate version"
+}
+
 @MainActor
 struct MainView: View {
     @ObservedObject var model: PerformanceModel
+    @State private var exportAction = ExportAction.load
     @State private var museScoreOpen = false
     @State private var startMeasureText = "1"
     @State private var measureError = ""
@@ -82,7 +87,7 @@ struct MainView: View {
                 museScoreOpen = false; model.load(midi: files.midi, wav: files.wav, musicXML: files.musicXML, scoreIdentity: model.museScore.sourceURL, linked: true)
             }
         }
-        .sheet(isPresented: $model.importOpen) { ImportExportsView(model: model) }
+        .sheet(isPresented: $model.importOpen) { ImportExportsView(action: exportAction, model: model) }
         .sheet(isPresented: $model.tempoOpen) { PracticeTempoView(model: model) }
         .sheet(isPresented: $model.editorOpen) { CadenzaEditorView(model: model) }
         .sheet(isPresented: $model.followingOpen) { FollowingView(model: model) }
@@ -98,6 +103,28 @@ struct MainView: View {
                 Text(model.museScore.connected ? model.museScore.name : (model.midiURL?.deletingPathExtension().lastPathComponent ?? "Your rehearsal, your entrance"))
                     .font(.system(size: 21, weight: .medium)).lineLimit(1).truncationMode(.middle)
             }
+            Menu {
+                ForEach(model.versions) { version in
+                    Button { model.selectVersion(version) } label: {
+                        if version == model.activeVersion { Label(version.name, systemImage: "checkmark") }
+                        else { Text(version.name) }
+                    }
+                }
+                Divider()
+                Button("Switch to previous version") {
+                    if let previous = model.previousVersion { model.selectVersion(previous) }
+                }.disabled(model.previousVersion == nil)
+                Divider()
+                ForEach([ExportAction.add, .revision, .duplicate], id: \.self) { action in
+                    Button(action.rawValue + "…") {
+                        model.pause()
+                        exportAction = action
+                        model.importOpen = true
+                    }.disabled((action != .add && model.prepared == nil) || (action == .duplicate && model.currentMusicXML == nil))
+                }
+            } label: {
+                Text(model.activeVersion?.name ?? "Versions").lineLimit(1)
+            }.fixedSize().disabled(model.shortcutsBlocked || [.starting, .loading].contains(model.state))
             Spacer(minLength: 12)
             HStack(spacing: 7) {
                 Circle().fill(model.outputMissing || model.state == .error ? Color.orange : accent).frame(width: 6, height: 6)
@@ -154,12 +181,11 @@ struct MainView: View {
                 measureControls
                 tempoButton
                 Divider().frame(height: 22)
-                Stepper(value: $model.preparation, in: 0...99) {
+                Stepper(value: Binding(get: { model.preparation }, set: { model.preparation = $0; model.rebuild() }), in: 0...99) {
                     Text("Preparation: \(model.preparation) \(model.preparation == 1 ? "measure" : "measures")").monospacedDigit()
                 }
                 .fixedSize()
                 .disabled(model.locked || [.paused, .waiting].contains(model.state))
-                .onChange(of: model.preparation) { _, _ in model.rebuild() }
                 Spacer()
             }
             HStack(spacing: 10) {
@@ -204,10 +230,12 @@ struct MainView: View {
             Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
             HStack(spacing: 10) {
                 Button("MuseScore rehearsal…") { model.pause(); museScoreOpen = true }.disabled(model.locked)
-                Button("Load new exports…") { model.pause(); model.importOpen = true }
+                Button("Load new exports…") { exportAction = .load; model.pause(); model.importOpen = true }
                     .disabled([.loading, .starting].contains(model.state))
-                Button("Reread exports", action: model.reload)
-                    .disabled(model.midiURL == nil || model.wavURL == nil || [.loading, .starting].contains(model.state))
+                if model.activeVersion == nil {
+                    Button("Reread exports", action: model.reload)
+                        .disabled(model.midiURL == nil || model.wavURL == nil || [.loading, .starting].contains(model.state))
+                }
                 Spacer()
                 Button("Pedal passages…") { model.editorOpen = true }.disabled(!editable)
                 Button("Import browser settings…", action: model.importSettings).disabled(!editable)
@@ -250,6 +278,8 @@ struct MainView: View {
 
 @MainActor
 private struct ImportExportsView: View {
+    let action: ExportAction
+    @State private var name = ""
     @ObservedObject var model: PerformanceModel
     @State private var midi: URL?
     @State private var wav: URL?
@@ -260,28 +290,40 @@ private struct ImportExportsView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Load matching exports").font(.title2.weight(.semibold))
-            Text("Choose the MIDI tempo map and its WAV accompaniment from the same score export.")
-                .foregroundStyle(.secondary)
-            fileRow("MIDI timing", url: midi) { chooseMIDI() }
-            fileRow("WAV accompaniment", url: wav) { chooseWAV() }
-            fileRow("MusicXML score (for following and long-rest cues)", url: musicXML) { chooseMusicXML() }
-            if musicXML != nil { Button("Remove MusicXML") { musicXML = nil } }
-            Text("MusicXML must come from the same score snapshot as the MIDI and WAV. Without it, accompaniment still plays.").font(.caption).foregroundStyle(.secondary)
+            Text(action.rawValue).font(.title2.weight(.semibold))
+            if action != .load { TextField("Version name", text: $name) }
+            if action != .duplicate {
+                if action != .load {
+                    Button("Choose all three exports…", action: chooseSet).disabled(model.state == .loading)
+                }
+                fileRow("MIDI timing", url: midi) { chooseMIDI() }
+                fileRow("WAV accompaniment", url: wav) { chooseWAV() }
+                fileRow("MusicXML score", url: musicXML) { chooseMusicXML() }
+                if action == .load, musicXML != nil { Button("Remove MusicXML") { musicXML = nil } }
+            }
             Text(model.message).font(.caption).foregroundStyle(model.state == .error ? Color.orange : Color.secondary)
                 .textSelection(.enabled).frame(minHeight: 36, alignment: .topLeading)
             HStack {
                 Button("Cancel") { model.importOpen = false }.keyboardShortcut(.cancelAction).disabled(model.state == .loading)
                 Spacer()
                 if model.state == .loading { ProgressView().controlSize(.small) }
-                Button("Load") { if let midi, let wav { model.load(midi: midi, wav: wav, musicXML: musicXML, scoreIdentity: musicXML) } }
+                Button(action == .load ? "Load" : "Save version") {
+                    guard let midi, let wav else { return }
+                    if action == .load { model.load(midi: midi, wav: wav, musicXML: musicXML, scoreIdentity: musicXML) }
+                    else { model.addVersion(name: name.trimmingCharacters(in: .whitespacesAndNewlines), midi: midi, wav: wav, musicXML: musicXML, inherit: action != .add) }
+                }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(!validPair || model.state == .loading)
+                    .disabled(!validPair || (action != .load && (musicXML == nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)) || model.state == .loading)
             }
         }
         .padding(26).frame(width: 570)
         .interactiveDismissDisabled(model.state == .loading)
-        .onAppear { midi = model.midiURL; wav = model.wavURL }
+        .onAppear {
+            if action == .load || action == .duplicate {
+                midi = model.midiURL; wav = model.wavURL; musicXML = model.currentMusicXML
+            }
+            if action == .duplicate { name = (model.activeVersion?.name ?? "Rehearsal") + " copy" }
+        }
     }
     private func fileRow(_ title: String, url: URL?, action: @escaping () -> Void) -> some View {
         HStack {
@@ -294,6 +336,26 @@ private struct ImportExportsView: View {
             Button("Choose…", action: action).disabled(model.state == .loading)
         }.padding(14).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
     }
+    private func chooseSet() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        let extensions = ["mid", "midi", "wav", "musicxml", "xml"]
+        panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
+        panel.message = "Select the MIDI, WAV, and MusicXML from one export."
+        guard panel.runModal() == .OK else { return }
+        func file(_ extensions: [String]) -> URL? {
+            panel.urls.first { extensions.contains($0.pathExtension.lowercased()) }
+        }
+        guard panel.urls.count == 3, let timing = file(["mid", "midi"]), let audio = file(["wav"]),
+              let score = file(["musicxml", "xml"]) else {
+            model.message = "Select one MIDI, one WAV, and one MusicXML."
+            return
+        }
+        midi = timing; wav = audio; musicXML = score
+        if name.isEmpty { name = timing.deletingPathExtension().lastPathComponent }
+    }
+
     private func chooseMIDI() {
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [UTType(filenameExtension: "mid") ?? .data, UTType(filenameExtension: "midi") ?? .data]

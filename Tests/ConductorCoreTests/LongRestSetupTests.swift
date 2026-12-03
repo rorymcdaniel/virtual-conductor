@@ -328,6 +328,85 @@ final class LongRestSetupTests: XCTestCase {
         }
     }
 
+    @MainActor func testRevisionsAfterReplacingAllExportsKeepIndependentMusicalSettings() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let midi = root.appendingPathComponent("score.mid")
+        let wav = root.appendingPathComponent("score.wav")
+        let xml = root.appendingPathComponent("score.musicxml")
+        let original = try String(contentsOf: fixture("long-rest-eight-measures"), encoding: .utf8)
+        try original.write(to: xml, atomically: true, encoding: .utf8)
+        try midiData(attacks: [34.5], end: 36).write(to: midi)
+        try silentWAV(at: wav, seconds: 19)
+        func launch() -> PerformanceModel {
+            let model = PerformanceModel(defaults: defaults, takeLibrary: TakeLibrary(root: root.appendingPathComponent("takes")),
+                                         cadenzaSettings: CadenzaSettings(fileURL: root.appendingPathComponent("legacy.json")),
+                                         versionRoot: root.appendingPathComponent("versions"))
+            model.outputMissing = true
+            return model
+        }
+        func finish(_ model: PerformanceModel) async {
+            while model.state == .loading { await Task.yield() }
+        }
+        let model = launch()
+        model.addVersion(name: "A", midi: midi, wav: wav, musicXML: xml, inherit: false)
+        await finish(model)
+        let a = try XCTUnwrap(model.activeVersion, model.message)
+        let originalDuration = try XCTUnwrap(model.prepared?.duration)
+        let passage = CadenzaPassage(startMeasure: 2, startBeat: 1.5, returnMeasure: 3, returnBeat: 2)
+        try model.commitPassages([passage])
+        await finish(model)
+        var draft = model.scorePreparation.following
+        draft.solo = try XCTUnwrap(model.scorePreparation.staves.first?.id)
+        draft.waits = [WaitPoint(measure: 9, beat: 3.5)]
+        try model.saveFollowing(draft, tolerance: 10)
+        try model.saveTempoMarks([PracticeTempoMark(quarter: 4, bpm: 90)])
+        let extended = original.replacingOccurrences(of: "</part>", with: "<measure number=\"10\"><note><rest/><duration>8</duration></note></measure></part>")
+        try extended.write(to: xml, atomically: true, encoding: .utf8)
+        try midiData(attacks: [34.5], end: 40, tempo: 750_000).write(to: midi)
+        try silentWAV(at: wav, seconds: 31)
+        model.addVersion(name: "B", midi: midi, wav: wav, musicXML: xml, inherit: true)
+        await finish(model)
+        let b = try XCTUnwrap(model.activeVersion)
+        XCTAssertNotEqual(a, b, model.message)
+        XCTAssertEqual(model.prepared?.midi.measures, 10)
+        XCTAssertEqual(model.passages, [passage])
+        XCTAssertEqual(try model.followingPlan().waits, [34.5])
+        XCTAssertEqual(model.prepared?.practice.marks.first?.bpm, 90)
+        model.addVersion(name: "C", midi: b.midi, wav: b.wav, musicXML: b.musicXML, inherit: true)
+        await finish(model)
+        try model.commitPassages([])
+        await finish(model)
+        draft.waits = []
+        try model.saveFollowing(draft, tolerance: 10)
+        try model.saveTempoMarks([])
+        model.selectVersion(b)
+        await finish(model)
+        XCTAssertEqual(model.passages, [passage])
+        XCTAssertEqual(try model.followingPlan().waits, [34.5])
+        XCTAssertEqual(model.prepared?.practice.marks.first?.bpm, 90)
+        let before = try FileManager.default.contentsOfDirectory(atPath: a.directory.deletingLastPathComponent().path).sorted()
+        try Data("<invalid/>".utf8).write(to: xml)
+        model.addVersion(name: "Broken export", midi: midi, wav: wav, musicXML: xml, inherit: true)
+        await finish(model)
+        XCTAssertEqual(model.activeVersion, b)
+        XCTAssertEqual(model.state, .ready)
+        XCTAssertEqual(try model.followingPlan().waits, [34.5])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: a.directory.deletingLastPathComponent().path).sorted(), before)
+        model.selectVersion(a)
+        await finish(model)
+        let relaunched = launch()
+        relaunched.restoreRehearsal(archiveLegacy: true)
+        await finish(relaunched)
+        XCTAssertEqual(relaunched.activeVersion, a)
+        XCTAssertEqual(relaunched.versions.count, 3)
+        XCTAssertEqual(relaunched.prepared?.midi.measures, 9)
+        XCTAssertEqual(relaunched.prepared?.midi.openingBPM, 120)
+        XCTAssertEqual(relaunched.prepared?.duration, originalDuration)
+        XCTAssertEqual(try relaunched.followingPlan().waits, [34.5])
+    }
+
     @MainActor func testModelLoadsSidecarAndKeepRefreshThenBarePairClearsCues() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

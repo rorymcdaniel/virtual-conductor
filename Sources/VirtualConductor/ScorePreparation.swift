@@ -31,16 +31,18 @@ struct ScorePreparation {
         fileprivate let identity: URL?
         let unavailable: String?
         fileprivate let document: Data?
+        let legacySettingsKey: String
         fileprivate let settingsKey: String
         fileprivate let keptTiming: Bool
 
-        init(musicXML: URL?, identity: URL?, midi: MIDIFile, midiFingerprint: String, keptTiming: Bool = false) {
+        init(musicXML: URL?, identity: URL?, midi: MIDIFile, midiFingerprint: String, keptTiming: Bool = false, versionKey: String? = nil) {
             self.keptTiming = keptTiming
             self.identity = (identity ?? musicXML)?.standardizedFileURL
             let data = musicXML.flatMap { try? Data(contentsOf: $0) }
             document = data
             let xmlHash = data.map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() } ?? "no-xml"
-            settingsKey = "following-v1-" + midiFingerprint + "-" + xmlHash
+            legacySettingsKey = "following-v1-" + midiFingerprint + "-" + xmlHash
+            settingsKey = versionKey.map { "following-v1-" + $0 } ?? legacySettingsKey
             guard musicXML != nil else {
                 self.midi = midi
                 score = nil; unavailable = "A matching MuseScore MusicXML export is required."

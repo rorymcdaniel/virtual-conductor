@@ -27,9 +27,18 @@ import SwiftUI
                         model.load(midi: URL(fileURLWithPath: args[1]), wav: URL(fileURLWithPath: args[2]),
                                    musicXML: musicXML, scoreIdentity: musicXML)
                     } else {
-                        model.restoreRehearsal()
+                        model.restoreRehearsal(archiveLegacy: true)
                     }
                 }
         }.defaultSize(width:1120,height:850)
+        .commands {
+            CommandMenu("Rehearsal") {
+                Button("Switch to previous version") {
+                    if let previous = model.previousVersion { model.selectVersion(previous) }
+                }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+                .disabled(model.previousVersion == nil || model.shortcutsBlocked || [.starting, .loading].contains(model.state))
+            }
+        }
     }
 }
