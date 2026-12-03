@@ -222,11 +222,11 @@ final class LongRestSetupTests: XCTestCase {
         XCTAssertNil(loaded.score); XCTAssertTrue(loaded.unavailable!.contains("Pickup"))
     }
 
-    private func silentWAV(at url: URL, seconds: Int) throws {
+    private func silentWAV(at url: URL, seconds: Int, level: Float = 0) throws {
         let format = AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1)!
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(seconds * 8000))!
         buffer.frameLength = buffer.frameCapacity
-        buffer.floatChannelData![0].initialize(repeating: 0, count: Int(buffer.frameLength))
+        buffer.floatChannelData![0].initialize(repeating: level, count: Int(buffer.frameLength))
         try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
     }
 
@@ -362,6 +362,22 @@ final class LongRestSetupTests: XCTestCase {
         draft.waits = [WaitPoint(measure: 9, beat: 3.5)]
         try model.saveFollowing(draft, tolerance: 10)
         try model.saveTempoMarks([PracticeTempoMark(quarter: 4, bpm: 90)])
+        let mix = root.appendingPathComponent("remix.wav")
+        try silentWAV(at: mix, seconds: 19, level: 0.25)
+        model.replaceWAV(with: mix)
+        await finish(model)
+        let accepted = try XCTUnwrap(model.prepared)
+        XCTAssertEqual(accepted.source.floatChannelData![0][0], 0.25)
+        let archivedMix = try Data(contentsOf: a.wav)
+        XCTAssertEqual(archivedMix, try Data(contentsOf: mix))
+        try silentWAV(at: mix, seconds: 20)
+        model.replaceWAV(with: mix)
+        await finish(model)
+        XCTAssertTrue(model.prepared === accepted)
+        XCTAssertEqual(try Data(contentsOf: a.wav), archivedMix)
+        XCTAssertEqual(model.activeVersion, a)
+        XCTAssertEqual(model.passages, [passage])
+        XCTAssertEqual(accepted.practice.marks.first?.bpm, 90)
         let extended = original.replacingOccurrences(of: "</part>", with: "<measure number=\"10\"><note><rest/><duration>8</duration></note></measure></part>")
         try extended.write(to: xml, atomically: true, encoding: .utf8)
         try midiData(attacks: [34.5], end: 40, tempo: 750_000).write(to: midi)

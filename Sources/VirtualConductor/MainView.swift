@@ -115,6 +115,14 @@ struct MainView: View {
                     if let previous = model.previousVersion { model.selectVersion(previous) }
                 }.disabled(model.previousVersion == nil)
                 Divider()
+                Button("Replace accompaniment WAV…") {
+                    model.filePanelOpen = true
+                    defer { model.filePanelOpen = false }
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.wav]
+                    panel.prompt = "Replace WAV"
+                    if panel.runModal() == .OK, let url = panel.url { model.replaceWAV(with: url) }
+                }.disabled(model.activeVersion == nil || !editable || model.recording.recording)
                 ForEach([ExportAction.add, .revision, .duplicate], id: \.self) { action in
                     Button(action.rawValue + "…") {
                         model.pause()

@@ -182,6 +182,51 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         load(midi: version.midi, wav: version.wav, musicXML: version.musicXML, version: version)
     }
 
+    func replaceWAV(with url: URL) {
+        guard !locked, !recording.recording, let version = activeVersion,
+              let old = prepared, let score = scorePreparation.score else { return }
+        let staged = version.directory.appendingPathComponent(UUID().uuidString + ".wav")
+        let previousState = state
+        let currentPassages = passages, prep = preparation
+        run &+= 1
+        let token = run
+        state = .loading
+        message = "Checking replacement accompaniment…"
+        Task {
+            defer { try? FileManager.default.removeItem(at: staged) }
+            do {
+                let replacement = try await Task.detached(priority: .userInitiated) {
+                    try FileManager.default.copyItem(at: url, to: staged)
+                    let source = try PreparedPerformance.load(staged)
+                    let duration = Double(source.frameLength) / source.format.sampleRate
+                    try ScorePreparation.Loaded.validateMapping(score: score, midi: old.midi)
+                    guard abs(duration - old.duration) <= 1 / min(source.format.sampleRate, old.source.format.sampleRate),
+                          duration + 0.1 >= old.midi.duration else {
+                        throw MusicalError("Choose a WAV of the same duration as this version that covers the MIDI timeline.")
+                    }
+                    return try PreparedPerformance(midi: old.midi, source: source, preparation: prep,
+                        passages: currentPassages, startMeasure: old.timing.startMeasure,
+                        tempoMarks: old.practice.marks, tempoBoundaries: old.practice.boundaries,
+                        deletedTempos: old.practice.deleted)
+                }.value
+                guard run == token else { return }
+                _ = try FileManager.default.replaceItemAt(version.wav, withItemAt: staged)
+                replacement.manualTempo = old.manualTempo
+                prepared = replacement
+                state = previousState
+                if old.source.format != replacement.source.format && !outputMissing {
+                    chooseOutput()
+                    if outputMissing { return }
+                }
+                message = "Accompaniment WAV updated for " + version.name + "."
+            } catch {
+                guard run == token else { return }
+                state = previousState
+                message = error.localizedDescription
+            }
+        }
+    }
+
     func addVersion(name: String, midi: URL, wav: URL, musicXML: URL?, inherit: Bool) {
         guard state != .loading, !recording.recording else { return }
         guard let musicXML, !name.isEmpty else { message = "Choose all three exports and enter a version name."; return }
