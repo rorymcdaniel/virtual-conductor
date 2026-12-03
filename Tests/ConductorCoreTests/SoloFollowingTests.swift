@@ -553,6 +553,8 @@ final class SoloFollowingTests: XCTestCase {
             if !discardOnBoundary { following.tick() }
             input.storage?.stream?.write(count: 2400, start: now) { i in Float(0.1 * sin(2 * .pi * 261.6256 * Double(i) / 8000)) }
             now += 0.3; following.tick()
+            let interruption = following.diagnostics.report?.notices.last { $0.kind == .interruption }
+            XCTAssertTrue(try XCTUnwrap(interruption).reason.contains("300 ms buffered, end age +0 ms"))
             for block in 0..<10 {
                 input.storage?.stream?.write(count: 160, start: now) { i in Float(0.1 * sin(2 * .pi * 261.6256 * Double(block * 160 + i) / 8000)) }
                 now += 0.02; following.tick()

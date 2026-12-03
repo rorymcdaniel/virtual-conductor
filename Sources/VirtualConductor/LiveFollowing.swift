@@ -425,8 +425,10 @@ extension InputCapture: FollowingInput {}
         let incoming = batch.samples
         let duration = Double(incoming.count) / capture.sampleRate
         let sampleEnd = batch.start + duration
-        guard duration <= 0.25, abs(now - sampleEnd) <= 0.25 else {
-            resetAnalysis("Microphone audio was stale or backlogged")
+        let endAge = now - sampleEnd
+        guard duration <= 0.25, abs(endAge) <= 0.25 else {
+            resetAnalysis(String(format: "Microphone audio was stale or backlogged (%.0f ms buffered, end age %+.0f ms)",
+                                 duration * 1000, endAge * 1000))
             return
         }
         if batch.followsGap { resetAnalysis("Gap in microphone timestamps") }
