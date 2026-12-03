@@ -34,6 +34,25 @@ final class TempoConfidenceTests: XCTestCase {
         XCTAssertGreaterThan(tempo.rate, 0.92, "The orchestra should pick up the pulse of the continuing triplets")
     }
 
+    func testRepeatedPitchAfterAnEarlyEntranceFollowsTwoPlayedIntervals() throws {
+        let midi = try FollowingFixture.midi()
+        let notes = [63, 62, 63, 60].enumerated().map { index, pitch in
+            let q = 4 + Double(index) / 4
+            return MIDINote(pitch: pitch, startQuarter: q, endQuarter: q + 0.25)
+        }
+        var tracker = SoloTracker(), matches: [Int] = []
+        let onsets = [0, 0.17, 0.31, 0.47]
+        for frame in 0..<55 {
+            let time = Double(frame) / 100
+            let index = onsets.lastIndex { $0 <= time }!
+            if let match = tracker.observe(pitch: notes[index].pitch, time: time, notes: notes,
+                expectedQuarter: 3.45 + time * 1.6, free: false, midi: midi) {
+                matches.append(match)
+            }
+        }
+        XCTAssertEqual(matches, Array(notes.indices))
+    }
+
     func testMissedTripletsCanStillMatchALaterOccurrenceOfThePitch() throws {
         let midi = try FollowingFixture.midi()
         let notes = [60, 62, 64, 65, 64].enumerated().map { i, pitch in

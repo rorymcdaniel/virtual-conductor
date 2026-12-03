@@ -486,10 +486,9 @@ public struct SoloTracker: Codable, Sendable {
         if let resolved = graceResolutionTime, onset - resolved <= 1.5,
            abs(interval - elapsed * rate) <= allowance { return true }
 
-        // After a stretched note the orchestra can be nearer a later occurrence
-        // of the pitch. Two successive intervals at the played pace distinguish
-        // the continuing figure from a skip or an isolated matching pitch.
-        guard alternative > next, index > 0, anchors.count >= 2,
+        // Two successive intervals can identify the continuing figure when
+        // the orchestra is nearer a different occurrence of the same pitch.
+        guard index > 0, anchors.count >= 2,
               notes[index - 1].endQuarter + 1e-7 >= notes[index].startQuarter,
               notes[index].endQuarter + 1e-7 >= notes[next].startQuarter else { return false }
         let previous = anchors[anchors.count - 2], last = anchors[anchors.count - 1]
@@ -497,9 +496,14 @@ public struct SoloTracker: Codable, Sendable {
         guard priorElapsed >= 0.12 else { return false }
         let priorRate = (last.scoreTime - previous.scoreTime) / priorElapsed
         guard (0.5...1.5).contains(priorRate) else { return false }
-        let alternativeInterval = midi.seconds(atQuarter: notes[alternative].startQuarter) - midi.seconds(atQuarter: notes[index].startQuarter)
         let projected = elapsed * priorRate
         let error = abs(interval - projected)
+        if alternative <= index {
+            // An early player can reach the repeated pitch while transport
+            // still favors its first occurrence. Require the intervening rhythm.
+            return alternative < index && error <= min(allowance, interval * 0.35)
+        }
+        let alternativeInterval = midi.seconds(atQuarter: notes[alternative].startQuarter) - midi.seconds(atQuarter: notes[index].startQuarter)
         return error <= allowance ||
             (error < abs(alternativeInterval - projected) && error <= max(0.18, interval * 0.5))
     }
