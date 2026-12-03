@@ -563,6 +563,13 @@ public struct FollowingTempo: Codable, Sendable {
     }
     public init() {}
     public mutating func reset() { self = Self() }
+
+    /// Ease out of a position correction once fresh entrances confirm the pulse.
+    public mutating func restorePhraseRate(_ pulse: Double, tolerance: Double) {
+        let bound = min(0.75, max(0, tolerance))
+        heldBaseRate = min(1 + bound, max(1 - bound, pulse))
+    }
+
     public mutating func update(delta: Double, tolerance: Double, trackedRate: Double, phaseError: Double,
                                 age: Double, reliable: Bool = true) -> Double {
         update(FollowingTempoInput(delta: delta, tolerance: tolerance, trackedRate: trackedRate,

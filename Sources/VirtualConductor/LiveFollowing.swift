@@ -55,6 +55,13 @@ extension InputCapture: FollowingInput {}
     private var entered = 0.0
     private var listeningSince: Double?
     private var lastExpectedSound: Double?
+    private struct WaitReturn {
+        let pulse: Double
+        let quarter: Double
+        var cueTime: Double?
+        var lastIndex: Int?
+    }
+    private var waitReturn: WaitReturn?
     private var waitMismatchSince: Double?
     private static let trackingLossDelay = 1.5
     private var lastPitch: Int?
@@ -135,6 +142,7 @@ extension InputCapture: FollowingInput {}
         if active { diagnostics.notice("Following stopped", time: clock(), kind: .stopped) }
         generation &+= 1; capture.release(); active = false; analyzing = false
         analyzer = nil; analysisSamples = 0
+        waitReturn = nil
         level = 0; lastPitch = nil; lastObservation = 0
         if let audio { audio.stop(); audio.setRate(1) }
         self.audio = nil; buffers = [:]; boundaries = []; queuedEnd = nil
@@ -158,6 +166,7 @@ extension InputCapture: FollowingInput {}
         let q = location < prepared.timing.prepSeconds ? -Double.infinity : quarter(location)
         if let cadenza = plan.cadenzas.first(where: { q >= $0.startQuarter - 1e-7 && q < $0.returnQuarter - 1e-7 }) {
             if !fromAccompaniment { audio.stop() }
+            waitReturn = nil
             clearCadenzaAnalysis()
             phase = .cadenza(cadenza); status = .cadenza
             detail = "Right Arrow · orchestral entrance"; return
@@ -169,6 +178,7 @@ extension InputCapture: FollowingInput {}
         }
         if let free = plan.freePassages.first(where: { q >= $0.start - 1e-7 && q < $0.end - 1e-7 }) {
             if !fromAccompaniment { audio.stop() }
+            waitReturn = nil
             tempo.reset(); phase = .free(free)
             let carriesPhrase = fromAccompaniment && entered - tracker.lastMatch < 0.4 &&
                 tracker.index.map { plan.notes[$0].endQuarter >= q - 1e-7 && plan.notes[$0].startQuarter <= q + 1e-7 } == true
@@ -195,6 +205,11 @@ extension InputCapture: FollowingInput {}
     private func beginWait(at quarter: Double, notes: [MIDINote]) {
         entered = clock()
         position = seconds(quarter)
+        waitReturn = nil
+        if case .audio = phase, tracker.hasReliableTempo,
+           entered - tracker.lastMatch < FollowingTempo.recentMatchWindow {
+            waitReturn = WaitReturn(pulse: tracker.rate, quarter: quarter)
+        }
         phase = .wait(quarter)
         waitMismatchSince = nil
         tracker.reset(notes: notes, quarter: quarter, preservingSound: true)
@@ -208,6 +223,7 @@ extension InputCapture: FollowingInput {}
         do {
             switch phase {
             case .wait(let q):
+                waitReturn = nil
                 approvedWaits.insert(q); try enter(at: seconds(q))
             case .free(let range):
                 try returnFromFree(range)
@@ -399,6 +415,7 @@ extension InputCapture: FollowingInput {}
     }
 
     private func resetAnalysis(_ reason: String) {
+        waitReturn = nil
         accompanimentPositions = AccompanimentPositions()
         let now = clock()
         diagnostics.notice("Audio delivery discontinuity: " + reason, time: now, kind: .interruption)
@@ -501,8 +518,10 @@ extension InputCapture: FollowingInput {}
         do {
             switch phase {
             case .wait(let expected):
-                if abs(q - expected) < 1e-7 { approvedWaits.insert(expected); try enter(at: seconds(expected)) }
-                else { tracker.reset(notes: plan.notes, quarter: expected, preservingSound: true) }
+                if abs(q - expected) < 1e-7 {
+                    waitReturn?.cueTime = tracker.lastAttack
+                    approvedWaits.insert(expected); try enter(at: seconds(expected))
+                } else { tracker.reset(notes: plan.notes, quarter: expected, preservingSound: true) }
             case .free(let range):
                 if let wait = plan.waits.first(where: { $0 >= range.start && $0 <= q && $0 < range.end && !approvedWaits.contains($0) }) {
                     if abs(wait - q) < 1e-7 { approvedWaits.insert(wait) }
@@ -510,6 +529,7 @@ extension InputCapture: FollowingInput {}
                 }
                 if abs(q - range.end) < 1e-7 { try returnFromFree(range) }
             case .audio:
+                followReturnPulse(at: matched, quarter: q, prepared: prepared)
                 // Queue a recognized near-boundary entrance without restarting the nodes.
                 if plan.waits.contains(q), abs(seconds(q) - audioEnd) < 1e-7,
                    audioEnd - position < 0.25, let next = buffers[audioEnd],
@@ -520,6 +540,32 @@ extension InputCapture: FollowingInput {}
             default: break
             }
         } catch { fail(error) }
+    }
+
+    private func followReturnPulse(at index: Int, quarter: Double, prepared: PreparedPerformance) {
+        guard let candidate = waitReturn, let cue = candidate.cueTime else { return }
+        let beats = quarter - candidate.quarter
+        guard beats > 0, beats <= 4, prepared.manualTempo == nil,
+              !prepared.practice.isFixed(atQuarter: quarter), !tracker.hasReliableTempo else {
+            waitReturn = nil; return
+        }
+        waitReturn?.lastIndex = index
+        guard let previous = candidate.lastIndex, index > previous, beats >= 1 else { return }
+        let planned = prepared.practice.planned
+        let duration = planned.seconds(atQuarter: quarter) - planned.seconds(atQuarter: candidate.quarter)
+        let elapsed = tracker.lastAttack - cue
+        guard elapsed > 0 else { return }
+        // The cue gives both clocks a common onset. After at least two more
+        // attacks, compare their elapsed time against the two existing paces.
+        // A single breath or a missed note cannot establish a new phrase tempo.
+        let pulseError = abs(duration / candidate.pulse - elapsed)
+        let playbackError = abs(duration / tempo.rate - elapsed)
+        let playedRate = duration / elapsed
+        if abs(playedRate / candidate.pulse - 1) <= 0.12,
+           pulseError + FollowingTempo.timingAllowance < playbackError {
+            tempo.restorePhraseRate(candidate.pulse, tolerance: tolerance / 100)
+        }
+        waitReturn = nil
     }
 
     private func inputFailed() { fail(MusicalError("Following microphone interrupted. Playback paused; reconnect the input and resume explicitly.")) }

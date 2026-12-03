@@ -236,3 +236,39 @@ error from 0.344 to 0.293 beats. The measure 78–81 audio replay matched all
 18 attacks with a median error of 0.090 beats in both versions. These are
 software measurements. Listening through the headphones in a fresh rehearsal
 remains the check on musical feel.
+
+## Returning from a held entrance and following a repeated pitch (December 2 evening)
+
+In the 5:33 p.m. rehearsal, the orchestra was slowing to close a gap before
+the wait at measure 156, beat 4. Its last command was about 71% of planned
+tempo, although the horn had established a pulse near 82%. On recognizing
+the cue, both were on the same beat. Continuing the old correction left the
+orchestra behind through the next figure.
+
+At a held wait approached with a recent, reliable horn pulse, the follower
+now remembers that pulse. After the recognized entrance, at least two more
+matched attacks spanning at least one beat can show which pace fits. The app
+eases back toward the remembered pulse only when it better predicts the new
+attacks. This comparison ends within four beats, or sooner if the tracker
+establishes a new tempo. A pedal cue, free passage, or microphone interruption
+discards the pending comparison.
+
+A local replay fed the saved pitch observations through the live controller
+and simulated accompaniment clock. Across the same six pitch observations in
+measure 157, median absolute timing error fell from 0.59 to 0.32 beats in the
+5:33 p.m. rehearsal. The morning excerpt measured 0.12 beats in both builds.
+The evening cue released on the same observation in both replays.
+
+In the 5:05 p.m. run the horn entered measure 163 about 0.63 beats ahead.
+After two distinct notes, the tracker mistook the third sixteenth for a
+backward jump to the downbeat. Two successive intervals that fit the played
+figure now distinguish that repeated pitch from its earlier occurrence.
+Continuous replay followed the four opening sixteenths in order. The orchestra
+was still 0.42 beats behind at the last matched attack of measure 164,
+compared with 0.54 beats before the change.
+
+Both shorter evening runs reported stale or backlogged microphone input
+during the written rest in measure 169. The saved data ends at those incidents
+and contains no audio or batch timing to identify their cause. Future notices
+include the buffered duration and age of the newest sample when the batch was
+rejected. The replay measurements exclude physical input and output latency.

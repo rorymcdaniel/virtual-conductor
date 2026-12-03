@@ -868,6 +868,59 @@ final class SoloFollowingTests: XCTestCase {
         XCTAssertEqual(audio.played.last?.position, 1)
         following.stop(); XCTAssertFalse(input.ready)
     }
+    func testFreshAttacksAfterAHeldWaitChooseBetweenThePreviousPulseAndCorrectedPace() async throws {
+        let prepared = try FollowingFixture.prepared()
+        let plan = try FollowingPlan(score: FollowingFixture.score(silentMeasures: 0), solo: FollowingFixture.solo,
+                                     waits: [WaitPoint(measure: 3, beat: 1)], cadenzas: [])
+        for resumesPulse in [true, false] {
+            let audio = FollowingTestAudio(), diagnostics = makeDiagnostics()
+            var now = 0.0
+            let following = LiveFollowing(diagnostics: diagnostics, capture: FollowingTestInput(), clock: { now },
+                permission: { true }, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+            following.tolerance = 30
+            try await following.start(prepared: prepared, plan: plan, audio: audio, position: 0)
+            defer { following.stop() }
+            // The horn plays a steady pulse behind the orchestra, so playback
+            // eases below that pulse to close the gap before the wait.
+            let boundary = prepared.timing.performanceTime(scoreSeconds: prepared.midi.seconds(atQuarter: 8))
+            for frame in 0..<460 {
+                now = Double(frame) / 100
+                audio.sourcePosition = min(boundary, prepared.timing.prepSeconds + now * 0.9 + 0.25)
+                following.tick()
+                if following.canCue { break }
+                let index = Int(now * 0.9 * 2)
+                following.observe(pitch: plan.notes[index].pitch, time: now)
+            }
+            XCTAssertTrue(following.canCue)
+            let before = try XCTUnwrap(diagnostics.report?.controls?.last)
+            XCTAssertTrue(before.input.reliable)
+            XCTAssertLessThan(before.rate, before.input.trackedRate - 0.045)
+            now += 0.5
+            following.observe(pitch: 60, time: now)
+            following.observe(pitch: 60, time: now + 0.01)
+            XCTAssertFalse(following.canCue)
+            XCTAssertEqual(audio.played.last?.position, boundary)
+            XCTAssertEqual(try XCTUnwrap(audio.rates.last), before.rate, accuracy: 0.005)
+            let playedRate = resumesPulse ? before.input.trackedRate : before.rate
+            let cue = now
+            // The first note after the cue is missed. The next two supply
+            // fresh timing evidence before the tracker can fit a new phrase.
+            for frame in 2...Int(100 * (1.5 / playedRate + 0.34)) {
+                let elapsed = Double(frame) / 100
+                now = cue + elapsed
+                audio.sourcePosition += 0.01 * (audio.rates.last ?? 1)
+                following.tick()
+                let index = 8 + Int(elapsed * playedRate * 2)
+                following.observe(pitch: index == 9 ? nil : plan.notes[index].pitch, time: now)
+            }
+            if resumesPulse {
+                XCTAssertGreaterThan(try XCTUnwrap(audio.rates.last), before.rate + 0.05)
+            } else {
+                XCTAssertEqual(try XCTUnwrap(audio.rates.last), before.rate, accuracy: 0.01)
+            }
+        }
+    }
+
     func testOnTimeEntranceQueuesContinuousAudio() async throws {
         let input = FollowingTestInput(), audio = FollowingTestAudio(), prepared = try FollowingFixture.prepared()
         var now = 0.0
