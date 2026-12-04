@@ -52,6 +52,11 @@ and local/remote synchronization before finishing.
 For playback tempo edits in an open MuseScore score or checks on its saved
 exports, use [the MuseScore playback tempo workflow](docs/musescore-playback-tempo.md).
 
+For printed-score transcription, use [PDF to MuseScore](tools/musescore/pdf-to-musescore/SKILL.md).
+For orchestral sound selection, mixer presets and playback checks, use
+[MuseScore voicing](tools/musescore/musescore-voicing/SKILL.md).
+Install both for other workspaces with `tools/musescore/install.sh`.
+
 ### Issue tracker
 
 Use GitHub Issues for this repo. Read `docs/agents/issue-tracker.md`

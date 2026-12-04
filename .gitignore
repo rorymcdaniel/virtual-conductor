@@ -52,3 +52,8 @@ LocalData/
 node_modules/
 __pycache__/
 *.pyc
+
+# MuseScore keeps the open score's recovery copy beside the score.
+*.mscz.autosave
+!tools/musescore/musescore-voicing/presets/Strauss Horn Concerto Orchestra.mscz
+!tools/musescore/fixtures/horn-and-divisi.musicxml

@@ -1,0 +1,663 @@
+{
+  "name": "Strauss Horn Concerto Orchestra",
+  "version": 1,
+  "buses": {
+    "activeSoundProfile": "MuseSounds",
+    "aux": [
+      {
+        "out": {
+          "balance": 0,
+          "fxChain": {
+            "0": {
+              "active": true,
+              "chainOrder": 0,
+              "resourceMeta": {
+                "attributes": {},
+                "hasNativeEditorSupport": true,
+                "id": "Muse Reverb",
+                "type": "muse_plugin",
+                "vendor": "Muse"
+              },
+              "unitConfiguration": {}
+            }
+          },
+          "volumeDb": 0
+        },
+        "soloMuteState": {
+          "mute": false,
+          "solo": false
+        }
+      },
+      {
+        "out": {
+          "balance": 0,
+          "fxChain": {},
+          "volumeDb": 0
+        },
+        "soloMuteState": {
+          "mute": false,
+          "solo": false
+        }
+      }
+    ],
+    "master": {
+      "balance": 0,
+      "fxChain": {},
+      "volumeDb": 5
+    }
+  },
+  "tracks": [
+    {
+      "role": "Contrabass",
+      "instrument": "contrabasses",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Spitfire Symphonic Strings",
+            "museName": "Contrabasses",
+            "musePack": "Symphonic Strings",
+            "museUID": "4305",
+            "museVendorName": "Spitfire Audio",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "4305",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": 0.25,
+        "fxChain": {},
+        "volumeDb": -2
+      }
+    },
+    {
+      "role": "Violoncello",
+      "instrument": "violoncellos",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Spitfire Symphonic Strings",
+            "museName": "Violoncellos",
+            "musePack": "Symphonic Strings",
+            "museUID": "4304",
+            "museVendorName": "Spitfire Audio",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "4304",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": 0.15000000596046448,
+        "fxChain": {},
+        "volumeDb": -1
+      }
+    },
+    {
+      "role": "Viola",
+      "instrument": "violas",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Spitfire Symphonic Strings",
+            "museName": "Violas",
+            "musePack": "Symphonic Strings",
+            "museUID": "4303",
+            "museVendorName": "Spitfire Audio",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "4303",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": 0.03999999910593033,
+        "fxChain": {},
+        "volumeDb": -2
+      }
+    },
+    {
+      "role": "Violin II",
+      "instrument": "violins",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Spitfire Symphonic Strings",
+            "museName": "Violins 2",
+            "musePack": "Symphonic Strings",
+            "museUID": "4302",
+            "museVendorName": "Spitfire Audio",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "4302",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": -0.10999999940395355,
+        "fxChain": {},
+        "volumeDb": -2
+      }
+    },
+    {
+      "role": "Violoncello div. II",
+      "instrument": "violoncellos",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Spitfire Symphonic Strings",
+            "museName": "Violoncellos",
+            "musePack": "Symphonic Strings",
+            "museUID": "4304",
+            "museVendorName": "Spitfire Audio",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "4304",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": 0.1899999976158142,
+        "fxChain": {},
+        "volumeDb": -5
+      }
+    },
+    {
+      "role": "Violin I",
+      "instrument": "violins",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Spitfire Symphonic Strings",
+            "museName": "Violins 1",
+            "musePack": "Symphonic Strings",
+            "museUID": "4301",
+            "museVendorName": "Spitfire Audio",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "4301",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": -0.2199999988079071,
+        "fxChain": {},
+        "volumeDb": -1
+      }
+    },
+    {
+      "role": "Solo Horn in E♭",
+      "instrument": "eb-horn",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Spitfire Symphonic Brass",
+            "museName": "Solo Horn",
+            "musePack": "Symphonic Brass",
+            "museUID": "4401",
+            "museVendorName": "Spitfire Audio",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "4401",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": -0.03999999910593033,
+        "fxChain": {},
+        "volumeDb": 6
+      }
+    },
+    {
+      "role": "Bassoon I",
+      "instrument": "bassoon",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Vienna Woodwinds",
+            "museName": "Bassoon 1",
+            "musePack": "Vienna Woodwinds",
+            "museUID": "15020",
+            "museVendorName": "Vienna Symphonic Library",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "15020",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.5
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": 0.12999999523162842,
+        "fxChain": {},
+        "volumeDb": 1
+      }
+    },
+    {
+      "role": "Horn I in F",
+      "instrument": "horn",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Vienna Brass",
+            "museName": "French Horn 1",
+            "musePack": "Vienna Brass",
+            "museUID": "15032",
+            "museVendorName": "Vienna Symphonic Library",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "15032",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.4000000059604645
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": -0.20000000298023224,
+        "fxChain": {},
+        "volumeDb": -2
+      }
+    },
+    {
+      "role": "Bassoon II",
+      "instrument": "bassoon",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Vienna Woodwinds",
+            "museName": "Bassoon 2",
+            "musePack": "Vienna Woodwinds",
+            "museUID": "15021",
+            "museVendorName": "Vienna Symphonic Library",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "15021",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.5
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": 0.2199999988079071,
+        "fxChain": {},
+        "volumeDb": -1
+      }
+    },
+    {
+      "role": "Flute II",
+      "instrument": "flute",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Vienna Woodwinds",
+            "museName": "Flute 2",
+            "musePack": "Vienna Woodwinds",
+            "museUID": "15012",
+            "museVendorName": "Vienna Symphonic Library",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "15012",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": 0.03999999910593033,
+        "fxChain": {},
+        "volumeDb": -2
+      }
+    },
+    {
+      "role": "Oboe II",
+      "instrument": "oboe",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Vienna Woodwinds",
+            "museName": "Oboe 2",
+            "musePack": "Vienna Woodwinds",
+            "museUID": "15019",
+            "museVendorName": "Vienna Symphonic Library",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "15019",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.5
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": 0.10000000149011612,
+        "fxChain": {},
+        "volumeDb": -1
+      }
+    },
+    {
+      "role": "Clarinet I in B♭",
+      "instrument": "bb-clarinet",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Vienna Woodwinds",
+            "museName": "Clarinet 1",
+            "musePack": "Vienna Woodwinds",
+            "museUID": "15014",
+            "museVendorName": "Vienna Symphonic Library",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "15014",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": 0.03999999910593033,
+        "fxChain": {},
+        "volumeDb": -0.5
+      }
+    },
+    {
+      "role": "Clarinet II in B♭",
+      "instrument": "bb-clarinet",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Vienna Woodwinds",
+            "museName": "Clarinet 2",
+            "musePack": "Vienna Woodwinds",
+            "museUID": "15015",
+            "museVendorName": "Vienna Symphonic Library",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "15015",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": 0.14000000059604645,
+        "fxChain": {},
+        "volumeDb": -2
+      }
+    },
+    {
+      "role": "Horn II in E♭",
+      "instrument": "eb-horn",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Vienna Brass",
+            "museName": "French Horn 2",
+            "musePack": "Vienna Brass",
+            "museUID": "15033",
+            "museVendorName": "Vienna Symphonic Library",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "15033",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.4000000059604645
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": -0.14000000059604645,
+        "fxChain": {},
+        "volumeDb": -2
+      }
+    },
+    {
+      "role": "Flute I",
+      "instrument": "flute",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Vienna Woodwinds",
+            "museName": "Flute 1",
+            "musePack": "Vienna Woodwinds",
+            "museUID": "15011",
+            "museVendorName": "Vienna Symphonic Library",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "15011",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.4000000059604645
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": -0.10000000149011612,
+        "fxChain": {},
+        "volumeDb": -1
+      }
+    },
+    {
+      "role": "Oboe I",
+      "instrument": "oboe",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Vienna Woodwinds",
+            "museName": "Oboe 1",
+            "musePack": "Vienna Woodwinds",
+            "museUID": "15018",
+            "museVendorName": "Vienna Symphonic Library",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "15018",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.5
+          },
+          {
+            "active": true,
+            "signalAmount": 0.30000001192092896
+          }
+        ],
+        "balance": -0.05000000074505806,
+        "fxChain": {},
+        "volumeDb": 1
+      }
+    }
+  ]
+}
