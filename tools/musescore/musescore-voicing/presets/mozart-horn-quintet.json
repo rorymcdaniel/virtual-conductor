@@ -1,0 +1,231 @@
+{
+  "name": "Mozart Horn Quintet — Chamber Mix",
+  "version": 1,
+  "buses": {
+    "activeSoundProfile": "MuseSounds",
+    "aux": [
+      {
+        "out": {
+          "balance": 0,
+          "fxChain": {
+            "0": {
+              "active": true,
+              "chainOrder": 0,
+              "resourceMeta": {
+                "attributes": {},
+                "hasNativeEditorSupport": true,
+                "id": "Muse Reverb",
+                "type": "muse_plugin",
+                "vendor": "Muse"
+              },
+              "unitConfiguration": {}
+            }
+          },
+          "volumeDb": 0
+        },
+        "soloMuteState": {
+          "mute": false,
+          "solo": false
+        }
+      },
+      {
+        "out": {
+          "balance": 0,
+          "fxChain": {},
+          "volumeDb": 0
+        },
+        "soloMuteState": {
+          "mute": false,
+          "solo": false
+        }
+      }
+    ],
+    "master": {
+      "balance": 0,
+      "fxChain": {},
+      "volumeDb": -2.2
+    }
+  },
+  "tracks": [
+    {
+      "role": "Horn in E♭",
+      "instrument": "eb-horn",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Berlin Brass",
+            "museName": "Horn 1",
+            "musePack": "Berlin Brass",
+            "museUID": "2101",
+            "museVendorName": "Orchestral Tools",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "2101",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.18
+          },
+          {
+            "active": true,
+            "signalAmount": 0
+          }
+        ],
+        "balance": 0,
+        "fxChain": {},
+        "volumeDb": 8.5
+      }
+    },
+    {
+      "role": "Violin",
+      "instrument": "violin",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Chamber Strings",
+            "museName": "Violins 1",
+            "musePack": "Chamber Strings",
+            "museUID": "4101",
+            "museVendorName": "Spitfire Audio",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "4101",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.18
+          },
+          {
+            "active": true,
+            "signalAmount": 0
+          }
+        ],
+        "balance": -0.34,
+        "fxChain": {},
+        "volumeDb": -5
+      }
+    },
+    {
+      "role": "Viola I",
+      "instrument": "viola",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Chamber Strings",
+            "museName": "Violas",
+            "musePack": "Chamber Strings",
+            "museUID": "4103",
+            "museVendorName": "Spitfire Audio",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "4103",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.18
+          },
+          {
+            "active": true,
+            "signalAmount": 0
+          }
+        ],
+        "balance": -0.14,
+        "fxChain": {},
+        "volumeDb": -5
+      }
+    },
+    {
+      "role": "Viola II",
+      "instrument": "viola",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Chamber Strings",
+            "museName": "Violas",
+            "musePack": "Chamber Strings",
+            "museUID": "4103",
+            "museVendorName": "Spitfire Audio",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "4103",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.18
+          },
+          {
+            "active": true,
+            "signalAmount": 0
+          }
+        ],
+        "balance": 0.12,
+        "fxChain": {},
+        "volumeDb": -5
+      }
+    },
+    {
+      "role": "Cello",
+      "instrument": "violoncello",
+      "sound": {
+        "resourceMeta": {
+          "attributes": {
+            "museCategory": "Chamber Strings",
+            "museName": "Cellos",
+            "musePack": "Chamber Strings",
+            "museUID": "4104",
+            "museVendorName": "Spitfire Audio",
+            "playbackSetupData": ""
+          },
+          "hasNativeEditorSupport": false,
+          "id": "4104",
+          "type": "muse_sampler_sound_pack",
+          "vendor": "MuseSounds"
+        },
+        "unitConfiguration": {}
+      },
+      "output": {
+        "auxSends": [
+          {
+            "active": true,
+            "signalAmount": 0.18
+          },
+          {
+            "active": true,
+            "signalAmount": 0
+          }
+        ],
+        "balance": 0.31,
+        "fxChain": {},
+        "volumeDb": -5
+      }
+    }
+  ]
+}

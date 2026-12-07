@@ -5,7 +5,7 @@ description: Choose and audition chamber or orchestral MuseSounds, adjust MuseSc
 
 ## Horn chamber music preferences
 
-For horn with strings, start with the MuseSounds edition of **Spitfire Chamber Strings** throughout the ensemble. Assign first and second violins to their respective chairs when both are present. Give two viola parts separate mixer channels and positions with the same viola patch. Use **Berlin Brass Horn 1** for the featured horn. For a second player, start with Berlin Brass Horn 2 and check the balance of exposed duets. Use the established Strauss preset for its own orchestration.
+For horn with strings, start with the MuseSounds edition of **Spitfire Chamber Strings** throughout the ensemble. Assign first and second violins to their respective chairs when both are present. Give two viola parts separate mixer channels and positions with the same viola patch. Use **Berlin Brass Horn 1** for the featured horn. For a second player, start with Berlin Brass Horn 2 and check the balance of exposed duets. The [Mozart quintet preset](presets/mozart-horn-quintet.json) captures the approved Rondo sounds, levels, pan, and sends. Supply it with `--preset` for a matching quintet, or map individual roles for a different lineup. Use the established Strauss preset for its own orchestration.
 
 Listen for a round horn tone, a clear entrance at piano, and an accent that settles into the sustain. Balance the horn against the combined strings in an actual quiet passage. If an accent triggers an edgy sample, try a gentler playback dynamic and shape the release before changing the overall horn fader. Preserve the printed marking when changing its playback interpretation. Treat gains as score-specific.
 
