@@ -1,7 +1,17 @@
 ---
 name: musescore-voicing
-description: Choose and audition orchestral MuseSounds, adjust MuseScore mixer balance, capture a named mixer preset, or reuse one on another score while retaining performer adjustments.
+description: Choose and audition chamber or orchestral MuseSounds, adjust MuseScore mixer balance, capture a named mixer preset, or reuse one on another score while retaining performer adjustments.
 ---
+
+## Horn chamber music preferences
+
+For horn with strings, start with the MuseSounds edition of **Spitfire Chamber Strings** throughout the ensemble. Assign first and second violins to their respective chairs when both are present. Give two viola parts separate mixer channels and positions with the same viola patch. Use **Berlin Brass Horn 1** for the featured horn. For a second player, start with Berlin Brass Horn 2 and check the balance of exposed duets. Use the established Strauss preset for its own orchestration.
+
+Listen for a round horn tone, a clear entrance at piano, and an accent that settles into the sustain. Balance the horn against the combined strings in an actual quiet passage. If an accent triggers an edgy sample, try a gentler playback dynamic and shape the release before changing the overall horn fader. Preserve the printed marking when changing its playback interpretation. Treat gains as score-specific.
+
+For a reference performance, compare the same movement at matched loudness. Check repeat choices, phrase timing, fermatas, and horn attacks against the recording. For auditions, offer each distinct MuseSounds patch once and switch at the same musical position.
+
+## Mixer workflow
 
 Use Python 3 with `scripts/mixer.py` relative to this skill. For a new score with the Strauss orchestration, open `presets/Strauss Horn Concerto Orchestra.mscz` and Save As. Its single empty measure carries the 17-part setup. To voice an existing score use the JSON preset and the commands below.
 
