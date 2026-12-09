@@ -104,8 +104,7 @@ phase, timing, and interruption reasons; it should be shared only deliberately.
 Data stays under `~/Library/Application Support/VirtualConductor/`: `Takes/v1`
 contains lossless Float32 PCM and atomic JSON metadata, and `Diagnostics` contains
 saved reports and optional WAV excerpts. Takes and manually saved reports are not
-automatically pruned. `Diagnostics/Automatic` retains the newest 12 automatic
-reports; copy a report elsewhere or save manually to keep it indefinitely.
+automatically pruned. `Diagnostics/Automatic/Incidents` and `Diagnostics/Automatic/Measures` each retain the newest 12 reports of their kind; copy a report elsewhere or save manually to keep it indefinitely.
 Take audio is immutable; only the small metadata file is replaced when
 editing. Incomplete/corrupt records are retained and reported. Retry save and WAV
 export are available when storage fails. A failed late completion from an earlier

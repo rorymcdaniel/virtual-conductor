@@ -88,7 +88,7 @@ import ConductorCore
         notice("Automatic snapshot: " + reason, time: time)
         guard let snapshot = snapshot() else { return false }
         automaticCount += 1; lastAutomaticTime = time
-        persist(snapshot, automatic: true, session: session)
+        persist(snapshot, kind: .incident, session: session)
         return true
     }
 
@@ -99,7 +99,7 @@ import ConductorCore
         if saving {
             queuedMeasures.append((session, captured))
         } else {
-            persist(captured, automatic: true, session: session)
+            persist(captured, kind: .measure, session: session)
         }
         return true
     }
@@ -128,7 +128,7 @@ import ConductorCore
     }
     func save() {
         guard !saving, let snapshot = failedSnapshot ?? (available ? snapshot() : nil) else { return }
-        persist(snapshot, automatic: false, session: session)
+        persist(snapshot, kind: .manual, session: session)
     }
 
     private static func discardAudio(from captured: inout Snapshot) {
@@ -137,18 +137,30 @@ import ConductorCore
         captured.samples = []
     }
 
-    private func persist(_ captured: Snapshot, automatic: Bool, session capturedSession: UUID) {
+    private enum ReportKind {
+        case manual, incident, measure
+
+        var directory: String? {
+            switch self {
+            case .manual: nil
+            case .incident: "Incidents"
+            case .measure: "Measures"
+            }
+        }
+    }
+
+    private func persist(_ captured: Snapshot, kind: ReportKind, session capturedSession: UUID) {
         saving = true
         let root = root
         Task {
             do {
                 let url = try await Task.detached(priority: .utility) {
-                    try Self.write(captured, root: root, automatic: automatic)
+                    try Self.write(captured, root: root, kind: kind)
                 }.value
                 failedSnapshot = nil
                 if capturedSession == session {
                     savedURL = url
-                    message = (automatic ? "Following report saved automatically" : "Diagnostic saved locally") +
+                    message = (kind != .manual ? "Following report saved automatically" : "Diagnostic saved locally") +
                         (captured.1.isEmpty ? " without audio." : " with a recent audio excerpt.")
                 }
             } catch {
@@ -161,20 +173,20 @@ import ConductorCore
             }
             if failedSnapshot == nil, !queuedMeasures.isEmpty {
                 let next = queuedMeasures.removeFirst()
-                persist(next.snapshot, automatic: true, session: next.session)
+                persist(next.snapshot, kind: .measure, session: next.session)
             } else {
                 saving = false
             }
         }
     }
 
-    private nonisolated static func write(_ captured: Snapshot, root: URL, automatic: Bool) throws -> URL {
+    private nonisolated static func write(_ captured: Snapshot, root: URL, kind: ReportKind) throws -> URL {
         let (snapshot, samples) = captured, fm = FileManager.default
-        let parent = automatic ? root.appendingPathComponent("Automatic", isDirectory: true) : root
+        let parent = kind.directory.map { root.appendingPathComponent("Automatic/" + $0, isDirectory: true) } ?? root
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
         let identifier = UUID().uuidString
         let staging = parent.appendingPathComponent(".pending-" + identifier, isDirectory: true)
-        let destination = parent.appendingPathComponent((automatic ? "Auto-" : "Following-") + identifier, isDirectory: true)
+        let destination = parent.appendingPathComponent((kind != .manual ? "Auto-" : "Following-") + identifier, isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: staging) }
         if !samples.isEmpty { try Interpretation.encodeWAV(samples: samples, sampleRate: snapshot.sampleRate).write(to: staging.appendingPathComponent("audio.wav"), options: .atomic) }
@@ -182,10 +194,10 @@ import ConductorCore
         let text = "Local following diagnostic: recognition, commanded playback tempo, correction evidence, and interruptions. " +
             (samples.isEmpty ? "No microphone audio was saved." : "audio.wav contains up to 15 seconds of opted-in microphone audio.") +
             "\nReplay: '/Applications/Virtual Conductor.app/Contents/MacOS/FollowingReplay' '/path/to/this/folder/report.json'\nAdd --audio to re-analyze audio. Command replay does not measure acoustic output latency.\n" +
-            (automatic ? "Automatic reports rotate to keep the newest 12; manually saved reports are never pruned.\n" : "Manually saved report; not automatically pruned.\n")
+            (kind != .manual ? "The newest 12 reports in this directory are kept. Incident and measure reports rotate independently.\n" : "Manually saved report; not automatically pruned.\n")
         try text.write(to: staging.appendingPathComponent("README.txt"), atomically: true, encoding: .utf8)
         try fm.moveItem(at: staging, to: destination)
-        if automatic {
+        if kind != .manual {
             let files = try fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.creationDateKey])
                 .filter { $0.lastPathComponent.hasPrefix("Auto-") && UUID(uuidString: String($0.lastPathComponent.dropFirst(5))) != nil &&
                     fm.fileExists(atPath: $0.appendingPathComponent("report.json").path) }

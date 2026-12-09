@@ -37,7 +37,7 @@ import ConductorCore
         XCTAssertTrue(report.replay().isEmpty)
         XCTAssertTrue(following.active)
         XCTAssertEqual(audio.played.count, 1)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Automatic").path).count, 4)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Automatic/Incidents").path).count, 3)
     }
 
     func testMeasureSnapshotWaitsForAnEarlierWriteAndHonorsAudioOptOut() async throws {
@@ -96,10 +96,18 @@ import ConductorCore
             XCTAssertTrue(diagnostics.preserveIncident("Test incident", time: 0))
             while diagnostics.saving { await Task.yield() }
         }
-        let automatic = try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent("Automatic"), includingPropertiesForKeys: nil)
+        let automatic = try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent("Automatic/Incidents"), includingPropertiesForKeys: nil)
         XCTAssertEqual(automatic.count, 12)
         XCTAssertTrue(FileManager.default.fileExists(atPath: manual.appendingPathComponent("report.json").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(diagnostics.savedURL).appendingPathComponent("audio.wav").path))
+        for measure in 1...14 {
+            XCTAssertTrue(diagnostics.saveAtMeasure(measure, time: Double(measure)))
+            while diagnostics.saving { await Task.yield() }
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Automatic/Measures").path).count, 12)
+        for incident in automatic {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: incident.appendingPathComponent("report.json").path))
+        }
         XCTAssertFalse(diagnostics.preserveIncident("Too soon", time: 10))
         XCTAssertTrue(diagnostics.preserveIncident("Next incident", time: 31))
         while diagnostics.saving { await Task.yield() }

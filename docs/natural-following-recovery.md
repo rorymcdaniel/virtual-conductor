@@ -67,7 +67,7 @@ position correction.
 Automatic reports capture sustained uncertainty, lost tracking, microphone
 interruptions, and sustained tempo-limit operation. They save off the playback
 thread, at most three per performance and 30 seconds apart; the latest 12 are
-retained in `Diagnostics/Automatic`. Manual reports and takes are never pruned.
+retained in `Diagnostics/Automatic/Incidents`. Scheduled measure snapshots keep their own newest 12 in `Diagnostics/Automatic/Measures`. Manual reports and takes are never pruned.
 Reports include the planned BPM, estimated solo rate, position difference,
 confidence, controller state, commanded rate, and adjustment reason. Optional
 audio remains off by default and is controlled by the existing pre-performance
