@@ -61,6 +61,31 @@ final class SoloFollowingTests: XCTestCase {
             XCTAssertEqual(analyzer.process(batch.samples).last?.pitch, 57)
         }
     }
+    func testLightlyTonguedRepeatUsesTheDipAndBothClocks() throws {
+        let midi = try FollowingFixture.midi()
+        let notes = [MIDINote(pitch: 69, startQuarter: 0, endQuarter: 1),
+                     MIDINote(pitch: 69, startQuarter: 1, endQuarter: 3)]
+        // An early dip and a dip at the written repetition, without a silent frame.
+        let samples: [Float] = (0..<9000).map { i in
+            let t = Double(i) / 12000
+            let dipped = (0.18..<0.22).contains(t) || (0.49..<0.53).contains(t)
+            return Float((dipped ? 0.10 : 0.20) * sin(2 * .pi * 440 * t))
+        }
+        var analyzer = SoloAudioAnalyzer(sampleRate: 12000), tracker = SoloTracker()
+        var onsets: [Double] = []
+        for frame in analyzer.process(samples) {
+            let quarter = midi.quarter(atSeconds: frame.time)
+            let soft = frame.softAttack && tracker.acceptsSoftRepeat(pitch: frame.pitch, time: frame.time,
+                quarter: quarter, notes: notes, midi: midi)
+            if tracker.observe(pitch: frame.pitch, time: frame.time, notes: notes, expectedQuarter: quarter,
+                               free: false, midi: midi, rearticulated: frame.rearticulated || soft) != nil {
+                onsets.append(frame.time)
+            }
+        }
+        XCTAssertEqual(onsets.count, 2)
+        XCTAssertEqual(try XCTUnwrap(onsets.last), 0.53, accuracy: 0.03)
+    }
+
     func testHeldPitchDoesNotJumpAcrossInterveningNotesOnAnAmplitudeAccent() throws {
         let notes = [60, 62, 64, 60].enumerated().map { MIDINote(pitch: $1, startQuarter: Double($0), endQuarter: Double($0 + 1)) }
         let midi = try FollowingFixture.midi()

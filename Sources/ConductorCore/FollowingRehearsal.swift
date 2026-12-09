@@ -56,7 +56,7 @@ public enum FollowingRehearsal {
                 throw MusicalError("The opted-in audio must cover the complete rehearsal case.")
             }
             observations = audioObservations.map {
-                SoloObservation(pitch: $0.pitch, time: $0.time + audioStart, rearticulated: $0.rearticulated)
+                SoloObservation(pitch: $0.pitch, time: $0.time + audioStart, rearticulated: $0.rearticulated, softAttack: $0.softAttack)
             }.filter { $0.time >= first.time && $0.time <= last.time }
         } else {
             observations = events.map { SoloObservation(pitch: $0.pitch, time: $0.time, rearticulated: $0.rearticulated) }
@@ -93,9 +93,11 @@ public enum FollowingRehearsal {
             }
             history.record(host: observation.time, score: position)
             let quarter = report.midi.quarter(atSeconds: position)
+            let rearticulated = observation.rearticulated || (observation.softAttack && tracker.acceptsSoftRepeat(
+                pitch: observation.pitch, time: observation.time, quarter: quarter, notes: report.notes, midi: report.midi))
             if let index = tracker.observe(pitch: observation.pitch, time: observation.time, notes: report.notes,
                 expectedQuarter: quarter, free: false, midi: report.midi,
-                rearticulated: observation.rearticulated, accompanimentAtOnset: history.scoreTime), observation.time >= checkTime {
+                rearticulated: rearticulated, accompanimentAtOnset: history.scoreTime), observation.time >= checkTime {
                 matches += 1
                 if let atAttack = history.scoreTime(at: tracker.lastAttack) {
                     attackErrors.append(abs(report.midi.quarter(atSeconds: atAttack) - report.notes[index].startQuarter))

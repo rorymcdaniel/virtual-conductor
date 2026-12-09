@@ -482,12 +482,12 @@ extension InputCapture: FollowingInput {}
             for observation in observations {
                 guard active else { break }
                 observe(pitch: observation.pitch, time: origin + observation.time,
-                        rearticulated: observation.rearticulated)
+                        rearticulated: observation.rearticulated, softAttack: observation.softAttack)
             }
         }
     }
 
-    func observe(pitch: Int?, time: Double, rearticulated: Bool = false) {
+    func observe(pitch: Int?, time: Double, rearticulated strongAttack: Bool = false, softAttack: Bool = false) {
         guard active, let plan, let prepared else { return }
         lastPitch = pitch; lastObservation = time
         if case .cadenza = phase { return }
@@ -499,6 +499,8 @@ extension InputCapture: FollowingInput {}
         }
         let before = tracker
         let expected = quarter(position)
+        let rearticulated = strongAttack || (!free && softAttack && tracker.acceptsSoftRepeat(
+            pitch: pitch, time: time, quarter: expected, notes: plan.notes, midi: prepared.practice.planned))
         let matched = tracker.observe(pitch: pitch, time: time, notes: plan.notes, expectedQuarter: expected,
                                       free: free, midi: prepared.practice.planned, rearticulated: rearticulated,
                                       throughQuarter: lastQuarter, accompanimentAtOnset: accompanimentPositions.scoreTime)

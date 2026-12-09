@@ -6,6 +6,7 @@ public struct SoloObservation: Sendable, Equatable {
     public let pitch: Int?
     public let time: Double
     public let rearticulated: Bool
+    public internal(set) var softAttack = false
 }
 
 /// Incremental, bounded analysis. Chunk boundaries never change the result; all
@@ -21,6 +22,8 @@ public struct SoloAudioAnalyzer: Sendable {
     private var summed = 0
     private var pcm: [Float] = []
     private var consumed = 0
+    private var recentLevels: [Double] = []
+    private var recoveringFromDip = false
     private var articulation = LiveArticulation()
 
     public init(sampleRate: Double) {
@@ -53,7 +56,16 @@ public struct SoloAudioAnalyzer: Sendable {
                resolvesEntrance(detected: detected, preceding: cue.preceding, entrance: cue.entrance) {
                 pitch = cue.entrance
             }
-            observations.append(SoloObservation(pitch: pitch, time: time, rearticulated: attack))
+            // A lightly tongued repeat may keep its pitch through a short dip.
+            // Supply the weaker acoustic cue separately for score-aware following.
+            recentLevels.append(rms)
+            if recentLevels.count > 12 { recentLevels.removeFirst() }
+            let lowIndex = recentLevels.indices.min { recentLevels[$0] < recentLevels[$1] }!
+            let valley = recentLevels[lowIndex]
+            let softAttack = lowIndex > 0 && rms > max(0.0002, valley * 1.20) &&
+                valley < (recentLevels[..<lowIndex].max() ?? 0) * 0.60
+            observations.append(SoloObservation(pitch: pitch, time: time, rearticulated: attack, softAttack: softAttack && !recoveringFromDip))
+            recoveringFromDip = softAttack
             pcm.removeFirst(hop); consumed += hop
         }
         return observations

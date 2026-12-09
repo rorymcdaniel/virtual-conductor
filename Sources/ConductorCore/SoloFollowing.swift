@@ -226,6 +226,18 @@ public struct SoloTracker: Codable, Sendable {
         anchors = [Anchor(scoreTime: scoreTime, hostTime: lastAttack)]
     }
 
+    public func acceptsSoftRepeat(pitch: Int?, time: Double, quarter: Double, notes: [MIDINote], midi: MIDIFile) -> Bool {
+        guard let index, index + 1 < notes.count, notes[index].pitch == pitch else { return false }
+        let next = notes[index + 1]
+        guard next.pitch == pitch, next.startQuarter - notes[index].endQuarter < 0.01 else { return false }
+        let start = midi.seconds(atQuarter: next.startQuarter)
+        let interval = start - midi.seconds(atQuarter: notes[index].startQuarter)
+        // Require both the player's pulse and the accompaniment to be near the repeat.
+        return time - lastAttack >= 0.12 &&
+            abs((time - lastAttack) * rate - interval) <= min(0.22, interval * 0.45) &&
+            abs(midi.seconds(atQuarter: quarter) - start) <= min(0.4, interval)
+    }
+
     @discardableResult
     public mutating func observe(pitch: Int?, time: Double, notes: [MIDINote], expectedQuarter: Double,
                                  free: Bool, midi: MIDIFile, rearticulated: Bool = false,
