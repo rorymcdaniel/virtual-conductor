@@ -47,6 +47,8 @@ final class ConductingPatternTests: XCTestCase {
         XCTAssertEqual(try imported(800_000, "", eighth).midi.openingConductingPattern, .six)
         XCTAssertEqual(try imported(800_000, "", dotted, later: "in six").midi.openingConductingPattern, .two)
         XCTAssertEqual(try imported(322_581, "", eighth).midi.openingConductingPattern, .two)
+        XCTAssertEqual(try imported(322_581, "In 6/8").midi.openingConductingPattern, .two)
+        XCTAssertEqual(try imported(322_581, "Allegro (in six)").midi.openingConductingPattern, .six)
         let barlines = try imported(nil, "Conduct in six", brokenTie: true)
         XCTAssertNil(barlines.score)
         XCTAssertTrue(barlines.hasWrittenBars)

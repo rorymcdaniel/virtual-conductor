@@ -439,7 +439,8 @@ private final class MusicXMLNode {
     var explicitConductingDirection: ConductingPattern? {
         guard name == "words" else { return nil }
         // Isolate standalone directions, including "Allegro (in two)".
-        for phrase in text.lowercased().components(separatedBy: .punctuationCharacters) {
+        let separators = CharacterSet(charactersIn: "(),;.[]:—–")
+        for phrase in text.lowercased().components(separatedBy: separators) {
             let words = phrase.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
             switch words {
             case "in 2", "in two", "conduct in 2", "conduct in two", "in due": return .two
