@@ -82,6 +82,18 @@ import ConductorCore
         let pitches = backing.midi.tracks.flatMap(\.noteEvents).filter { $0.startQuarter == 16 }.map(\.pitch)
         XCTAssertEqual(Set(pitches), [67, 71])
         XCTAssertEqual(Set(model.scorePreparation.staves.first { $0.id == violin.reference }!.notes.map(\.pitch)), [67, 71])
+        XCTAssertNotNil(model.longRestSetup.schedule)
+        XCTAssertFalse(model.importedFollowingAvailable)
+        XCTAssertTrue(model.importLimitations?.contains("Live following unavailable") == true)
+        await play(model)
+        let violinVersion = try XCTUnwrap(model.activeVersion)
+        let violinLaunch = launch()
+        violinLaunch.startInLibrary()
+        violinLaunch.openFromLibrary(violinVersion)
+        while violinLaunch.state == .loading { await Task.yield() }
+        XCTAssertEqual(violinLaunch.importLimitations, model.importLimitations)
+        XCTAssertEqual(violinLaunch.prepared?.practice.planned.openingBPM, 120)
+        await play(violinLaunch)
         XCTAssertEqual(try Data(contentsOf: source), original)
     }
 }

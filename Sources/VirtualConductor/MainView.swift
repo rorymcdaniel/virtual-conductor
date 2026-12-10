@@ -93,6 +93,10 @@ struct MainView: View {
     private var conductor: some View {
         VStack(spacing: 0) {
             if !model.clean { header }
+            if let limitation = model.importLimitations, model.state != .running {
+                Text("Play-along ready. " + limitation)
+                    .font(.callout).foregroundStyle(.orange).padding(.horizontal).padding(.vertical, 4)
+            }
             FollowingBanner(following: model.following)
             ConductorSurface(model: model).frame(maxWidth: .infinity, maxHeight: .infinity).frame(minHeight: 240)
                 .overlay(alignment: .bottom) {
@@ -255,7 +259,9 @@ struct MainView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 18) {
                     Picker("Solo staff", selection: Binding(get: { model.scorePreparation.selectedStaffID }, set: { model.selectSoloStaff($0) })) {
-                        Text("Choose solo staff").tag(Optional<MusicXMLStaffID>.none)
+                        if let solo = model.activeVersion?.importedSolo, model.scorePreparation.staves.isEmpty {
+                            Text(solo.name).tag(Optional(solo.reference))
+                        } else { Text("Choose solo staff").tag(Optional<MusicXMLStaffID>.none) }
                         ForEach(model.scorePreparation.staves, id: \.id) { staff in
                             Text(staff.displayName).tag(Optional(staff.id))
                         }

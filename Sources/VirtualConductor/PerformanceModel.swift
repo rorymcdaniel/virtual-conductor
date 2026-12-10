@@ -49,6 +49,8 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     @Published private(set) var scorePreparation: ScorePreparation {
         didSet { longRestSetup.update(from: scorePreparation) }
     }
+    @Published private(set) var importLimitations: String?
+    @Published private(set) var importedFollowingAvailable = true
     @Published private(set) var longRestSetup = LongRestSetup()
     private var rehearsalLocation: RehearsalLocation?
     @Published private(set) var library = ScoreLibrary()
@@ -397,11 +399,12 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     let parsed = try MIDIFile(data: data)
                     let fingerprint = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                     let score = ScorePreparation.Loaded(musicXML: musicXML, identity: scoreIdentity, midi: parsed,
-                                                        midiFingerprint: fingerprint, keptTiming: preservingTake, versionKey: version?.settingsKey)
+                                                        midiFingerprint: fingerprint, keptTiming: preservingTake, versionKey: version?.settingsKey,
+                                                        importedSolo: version?.importedSolo?.reference)
                     return (midi: score.midi, source: try PreparedPerformance.load(wav), fingerprint: fingerprint, score: score)
                 }.value
                 guard token == run else { return }
-                if version != nil, musicXML != nil, let reason = result.score.unavailable { throw MusicalError(reason) }
+                if version != nil, version?.importedSolo == nil, musicXML != nil, let reason = result.score.unavailable { throw MusicalError(reason) }
                 if version?.importedSolo != nil {
                     let duration = Double(result.source.frameLength) / result.source.format.sampleRate
                     guard duration + 0.1 >= result.midi.duration else {
@@ -511,6 +514,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     segmentStart = segment.position
                     state = at >= segment.end ? .waiting : .paused
                 }
+                updateImportAvailability()
                 if !outputMissing { chooseOutput() }
                 message = "\(result.midi.measures) measures · opening ♩ = \(String(format:"%.1f",new.practice.planned.openingBPM)). Ready.\(warning)\(tempoNotice)"
                 if new.duration + 0.1 < new.midi.duration { message += " Audio ends before MIDI; check the matching exports." }
@@ -601,7 +605,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
             do {
                 let new = try await Task.detached { try PreparedPerformance(midi:old.midi,source:old.source,preparation:prep,passages:selected,startMeasure:start,tempoMarks:tempoEdits.marks,tempoBoundaries:boundaries,deletedTempos:tempoEdits.deleted) }.value
                 guard token == run else { return }
-                prepared = new; passages = selected; remember(new.timing.startMeasure, "startMeasure"); reset()
+                prepared = new; passages = selected; updateImportAvailability(); remember(new.timing.startMeasure, "startMeasure"); reset()
             } catch { guard token == run else { return }; state = .error; message = error.localizedDescription }
         }
     }
@@ -650,7 +654,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         if state == .running || state == .waiting { pause(); return }
         guard let prepared, [.ready,.paused,.finished].contains(state) else { return }
         if state == .finished { reset() }
-        if scorePreparation.following.enabled { startFollowing(prepared); return }
+        if scorePreparation.following.enabled && importedFollowingAvailable { startFollowing(prepared); return }
         let start = position, index = passageIndex
         let end = prepared.segments[index].end
         run &+= 1; let token = run; state = .starting
@@ -698,6 +702,25 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         audio.stop(); utilityOpen = true; recording.open()
     }
     func closeRecording() { recording.close(); utilityOpen = false }
+    private func updateImportAvailability() {
+        importedFollowingAvailable = true
+        importLimitations = nil
+        guard activeVersion?.importedSolo != nil else { return }
+        if let reason = scorePreparation.unavailableReason {
+            importedFollowingAvailable = false
+            importLimitations = "Live following and long-rest cues unavailable. " + reason
+            return
+        }
+        var limitations: [String] = []
+        do { _ = try followingPlan() }
+        catch {
+            importedFollowingAvailable = false
+            limitations.append("Live following unavailable. " + error.localizedDescription)
+        }
+        if longRestSetup.schedule == nil { limitations.append(longRestSetup.availability) }
+        if !limitations.isEmpty { importLimitations = limitations.joined(separator: " ") }
+    }
+
     func followingPlan(configuration draft: FollowingConfiguration? = nil) throws -> FollowingPlan {
         let configuration = draft ?? scorePreparation.following
         guard let score = scorePreparation.score else {
@@ -727,6 +750,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
             following.inputID = input.id
         }
         following.tolerance = tolerance
+        updateImportAvailability()
         followingOpen = false; reset()
     }
     private func startFollowing(_ prepared: PreparedPerformance) {

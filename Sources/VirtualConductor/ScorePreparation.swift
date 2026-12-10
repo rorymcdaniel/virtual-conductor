@@ -30,12 +30,14 @@ struct ScorePreparation {
         let score: MusicXMLScore?
         fileprivate let identity: URL?
         let unavailable: String?
+        fileprivate let importedSolo: MusicXMLStaffID?
         fileprivate let document: Data?
         let legacySettingsKey: String
         fileprivate let settingsKey: String
         fileprivate let keptTiming: Bool
 
-        init(musicXML: URL?, identity: URL?, midi: MIDIFile, midiFingerprint: String, keptTiming: Bool = false, versionKey: String? = nil) {
+        init(musicXML: URL?, identity: URL?, midi: MIDIFile, midiFingerprint: String, keptTiming: Bool = false, versionKey: String? = nil, importedSolo: MusicXMLStaffID? = nil) {
+            self.importedSolo = importedSolo
             self.keptTiming = keptTiming
             self.identity = (identity ?? musicXML)?.standardizedFileURL
             let data = musicXML.flatMap { try? Data(contentsOf: $0) }
@@ -144,12 +146,13 @@ struct ScorePreparation {
         guard token == generation, case .loading(let previous) = state else { return }
 
         var following = FollowingConfiguration()
-        if let score = loaded.score {
+        if loaded.score != nil || loaded.importedSolo != nil {
             if let data = defaults.data(forKey: loaded.settingsKey),
                let saved = try? JSONDecoder().decode(FollowingConfiguration.self, from: data) {
                 following = saved
             }
-
+        }
+        if let score = loaded.score {
             // Retention follows the source score; instructions follow the exact export bytes.
             if let previous, let identity = loaded.identity, identity == previous.source.identity,
                loaded.document == previous.source.document || loaded.keptTiming,
@@ -161,6 +164,7 @@ struct ScorePreparation {
                 following.solo = nil
             }
         }
+        if let importedSolo = loaded.importedSolo { following.solo = importedSolo }
         state = .accepted(Accepted(source: loaded, following: following))
     }
 
@@ -182,7 +186,7 @@ struct ScorePreparation {
             throw MusicalError("Choose report measures between 1 and \(context.source.midi.measures).")
         }
         var values = draft
-        values.solo = validStaff(draft.solo)
+        values.solo = context.source.importedSolo ?? validStaff(draft.solo)
         let data = try JSONEncoder().encode(values)
         defaults.set(data, forKey: context.source.settingsKey)
         context.following = values
