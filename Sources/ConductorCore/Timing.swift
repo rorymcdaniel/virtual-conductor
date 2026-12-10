@@ -22,6 +22,7 @@ public struct PerformanceTiming: Sendable {
     public let prepSeconds: Double
     public let musicalEnd: Double
     public let totalBeats: Int
+    private let firstBeatQuarter: Double
 
     public init(midi: MIDIFile, preparatoryMeasures: Int, startMeasure selectedMeasure: Int? = nil) throws {
         guard (0...99).contains(preparatoryMeasures) else { throw MusicalError("Choose 0–99 whole preparatory measures.") }
@@ -42,21 +43,26 @@ public struct PerformanceTiming: Sendable {
         leadSeconds = meter.quartersPerWrittenBeat * 60 / midi.tempo(atSeconds: preparationStartSeconds)
         prepSeconds = leadSeconds + startSeconds - preparationStartSeconds
         musicalEnd = prepSeconds + midi.duration - startSeconds
-        totalBeats = prepBeats + Int(ceil((midi.endQuarter - startQuarter) / meter.quartersPerWrittenBeat))
+        let unit = meter.quartersPerWrittenBeat
+        let pickup = midi.barMap.pickupQuarters
+        firstBeatQuarter = pickup + ceil((preparationStartQuarter - pickup) / unit) * unit
+        totalBeats = max(0, Int(ceil((midi.endQuarter - firstBeatQuarter) / unit)))
     }
 
     public func performanceTime(scoreSeconds: Double) -> Double { prepSeconds + scoreSeconds - startSeconds }
     public func scoreTime(performanceSeconds: Double) -> Double { performanceSeconds - prepSeconds + startSeconds }
 
     public func beatTime(_ beat: Int) -> Double {
-        performanceTime(scoreSeconds: midi.seconds(atQuarter: preparationStartQuarter + Double(beat) * midi.barMap.meter.quartersPerWrittenBeat))
+        performanceTime(scoreSeconds: midi.seconds(atQuarter: firstBeatQuarter + Double(beat) * midi.barMap.meter.quartersPerWrittenBeat))
     }
 
     public func position(_ time: Double) -> ConductingPosition {
         if time < leadSeconds {
-            let preceding = preparationStartQuarter - midi.barMap.meter.quartersPerWrittenBeat
-            let beat = Int(midi.barMap.phase(atQuarter: preceding) / midi.barMap.meter.quartersPerWrittenBeat)
-            return ConductingPosition(beat: beat, f: max(0, time) / leadSeconds, measure: nil, preparing: true, leadIn: true, ended: false, bpm: 60 / leadSeconds)
+            let unit = midi.barMap.meter.quartersPerWrittenBeat
+            let quarter = preparationStartQuarter + (max(0, time) / leadSeconds - 1) * unit
+            let phase = midi.barMap.phase(atQuarter: quarter) / unit
+            return ConductingPosition(beat: Int(floor(phase)), f: phase - floor(phase), measure: nil,
+                preparing: true, leadIn: true, ended: false, bpm: unit * 60 / leadSeconds)
         }
         let seconds = scoreTime(performanceSeconds: time)
         let unit = midi.barMap.meter.quartersPerWrittenBeat

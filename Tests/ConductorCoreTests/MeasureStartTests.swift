@@ -69,6 +69,29 @@ final class MeasureStartTests: XCTestCase {
         XCTAssertEqual(rejected.midi.measureRange, 1...3)
     }
 
+    func testSixteenthPickupKeepsItsPhaseAndItsComplementaryClosingMeasure() throws {
+        let xml = """
+            <score-partwise><part id="S">
+            <measure number="0"><attributes><divisions>4</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+            <note><rest/><duration>1</duration></note></measure>
+            <measure number="1"><note><rest/><duration>12</duration></note></measure>
+            <measure number="2"><note><rest/><duration>11</duration></note></measure>
+            </part></score-partwise>
+            """
+        let notation = try MusicXMLScore(data: Data(xml.utf8))
+        XCTAssertEqual(notation.measures.map(\.startQuarter), [0, 0.25, 3.25])
+        XCTAssertEqual(notation.endQuarter, 6)
+        let timing = try PerformanceTiming(midi: sixEightMIDI().usingWrittenBars(notation.barMap), preparatoryMeasures: 0)
+        let lead = timing.position(0)
+        XCTAssertEqual(lead.beat, 4)
+        XCTAssertEqual(lead.f, 0.5, accuracy: 1e-9)
+        let pickup = timing.position(timing.prepSeconds)
+        XCTAssertEqual(pickup.beat, 5)
+        XCTAssertEqual(pickup.f, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(timing.beatTime(0), timing.prepSeconds + 0.125)
+        XCTAssertEqual(timing.beatTime(1), timing.prepSeconds + 0.375)
+    }
+
     func testMeasure72PreparationPlaysMeasures70And71AndResumesAtTheSameAudioPosition() throws {
         let midi = try FollowingFixture.midi(quarters: 304), rate = 8000.0
         let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!

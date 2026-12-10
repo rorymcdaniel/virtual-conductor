@@ -31,7 +31,7 @@ public struct MusicXMLMeasure: Equatable, Sendable {
 
 public enum MusicXMLUnsupportedCueReason: Equatable, Sendable {
     case pickup
-    case nonFourFourMeter
+    case unsupportedMeter
     case changingMeter
     case repeatsOrJumps
     case unestablishedPlayback(String)
@@ -39,7 +39,7 @@ public enum MusicXMLUnsupportedCueReason: Equatable, Sendable {
     public var message: String {
         switch self {
         case .pickup: "Pickup measures are not supported for cues."
-        case .nonFourFourMeter: "Choose a score in uniform 4/4 or 6/8."
+        case .unsupportedMeter: "Choose a score in uniform 4/4 or 6/8."
         case .changingMeter: "Changing time signatures are not supported for cues."
         case .repeatsOrJumps: "Repeats and jumps are not supported for cues."
         case .unestablishedPlayback(let detail): "Cue playback mapping is not established: \(detail)"
@@ -194,7 +194,7 @@ public struct MusicXMLScore: Sendable {
                             switch (beats, beatTypes, time.child("senza-misura") == nil) {
                             case (["4"], ["4"], true): current = .fourFour
                             case (["6"], ["8"], true): current = .sixEight
-                            default: throw MusicXMLReadError.unsupportedCue(index == 0 ? .nonFourFourMeter : .changingMeter)
+                            default: throw MusicXMLReadError.unsupportedCue(index == 0 ? .unsupportedMeter : .changingMeter)
                             }
                             if let openingMeter, openingMeter != current { throw MusicXMLReadError.unsupportedCue(.changingMeter) }
                             meter = current
@@ -339,7 +339,11 @@ public struct MusicXMLScore: Sendable {
                 let full = meter.quartersPerBar
                 let pickup = index == 0 && extent > 0 && extent < full - 1e-9
                 if pickup && meter == .fourFour { throw MusicXMLReadError.unsupportedCue(.pickup) }
-                let length = pickup ? extent : full
+                // A final shortened bar can complete the partial opening bar.
+                let openingLength = parsedMeasures.first?.endQuarter ?? full
+                let completesPickup = index > 0 && index == partMeasures.count - 1 && openingLength < full
+                    && abs(openingLength + extent - full) < 1e-9
+                let length = pickup || completesPickup ? extent : full
                 if extent > 0, abs(extent - length) > 1e-9 {
                     throw MusicXMLReadError.unsupportedCue(.unestablishedPlayback("Measure \(measure.attributes["number"] ?? "") does not span a full bar."))
                 }

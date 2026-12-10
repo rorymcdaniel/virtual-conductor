@@ -63,12 +63,12 @@ final class MusicXMLTests: XCTestCase {
         }
     }
 
-    func testMeterMustStayFourFourIncludingStaffSpecificTimeSignatures() throws {
+    func testMeterMustStayUniformIncludingStaffSpecificTimeSignatures() throws {
         let xml = String(decoding: try fixture("musicxml-single-staff"), as: UTF8.self)
         let common = "<time><beats>4</beats><beat-type>4</beat-type></time>"
         for meter in ["<time><beats>3</beats><beat-type>4</beat-type></time>", "<time><beats>2</beats><beat-type>2</beat-type></time>", "<time><senza-misura/></time>"] {
             XCTAssertThrowsError(try MusicXMLScore(data: Data(xml.replacingOccurrences(of: common, with: meter).utf8))) {
-                XCTAssertEqual($0 as? MusicXMLReadError, .unsupportedCue(.nonFourFourMeter))
+                XCTAssertEqual($0 as? MusicXMLReadError, .unsupportedCue(.unsupportedMeter))
             }
         }
         let changed = xml.replacingOccurrences(of: "<divisions>8</divisions>", with: "<divisions>8</divisions><time><beats>3</beats><beat-type>4</beat-type></time>")
@@ -79,7 +79,7 @@ final class MusicXMLTests: XCTestCase {
         XCTAssertEqual(try MusicXMLScore(data: Data(repeated.utf8)).endQuarter, 12)
         let polymeter = xml.replacingOccurrences(of: common, with: common + "<time number=\"2\"><beats>3</beats><beat-type>4</beat-type></time>")
         XCTAssertThrowsError(try MusicXMLScore(data: Data(polymeter.utf8))) {
-            XCTAssertEqual($0 as? MusicXMLReadError, .unsupportedCue(.nonFourFourMeter))
+            XCTAssertEqual($0 as? MusicXMLReadError, .unsupportedCue(.unsupportedMeter))
         }
     }
 
