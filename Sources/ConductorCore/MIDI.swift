@@ -43,6 +43,19 @@ public struct MIDIFile: Codable, Sendable {
     public private(set) var renderedOpeningQuarters: Double?
     private var writtenBars: WrittenBarMap?
     public var barMap: WrittenBarMap { writtenBars ?? WrittenBarMap(meter: .fourFour) }
+    // Capture the source opening once. Practice edits can replace the tempo timeline.
+    private var sourceOpeningBPM: Double?
+    private var notatedOpeningPattern: ConductingPattern?
+    public var usesDefaultConductingPattern: Bool {
+        barMap.meter == .sixEight && notatedOpeningPattern == nil && sourceOpeningBPM == nil
+    }
+    public var openingConductingPattern: ConductingPattern {
+        guard barMap.meter == .sixEight else { return .four }
+        if let notatedOpeningPattern { return notatedOpeningPattern }
+        guard let sourceOpeningBPM else { return .two }
+        return sourceOpeningBPM / 1.5 < 40 ? .six : .two
+    }
+
     public var measureRange: ClosedRange<Int> {
         barMap.firstMeasure...barMap.measure(atQuarter: endQuarter.nextDown)
     }
@@ -51,6 +64,16 @@ public struct MIDIFile: Codable, Sendable {
     public func usingWrittenBars(_ bars: WrittenBarMap) -> MIDIFile {
         var mapped = self
         mapped.writtenBars = bars
+        return mapped
+    }
+
+    public func usingWrittenScore(_ score: MusicXMLScore) -> MIDIFile {
+        var mapped = usingWrittenBars(score.barMap)
+        mapped.notatedOpeningPattern = score.openingDirection
+        if mapped.notatedOpeningPattern == nil, let sourceOpeningBPM,
+           (40...50).contains(sourceOpeningBPM / 1.5) {
+            mapped.notatedOpeningPattern = score.openingMetronomePulse
+        }
         return mapped
     }
 
@@ -67,7 +90,7 @@ public struct MIDIFile: Codable, Sendable {
         try reader.seek(8 + headerLength)
         var parsedTracks: [MIDITrack] = []
         // Assignment order preserves the browser's last tempo at a shared tick.
-        var tempos: [Int: Int] = [0: 500_000]
+        var tempos: [Int: Int] = [:]
         var lastTick = 0
         var meters: [Int: MIDIMeter] = [:]
         for _ in 0..<trackCount {
@@ -158,6 +181,8 @@ public struct MIDIFile: Codable, Sendable {
             guard let meter = initial.scoreMeter else { throw MusicalError("Choose a score in uniform 4/4 or 6/8.") }
             writtenBars = WrittenBarMap(meter: meter)
         }
+        sourceOpeningBPM = tempos[0].map { 60_000_000 / Double($0) }
+        if tempos[0] == nil { tempos[0] = 500_000 }
         tracks = parsedTracks
         var previousTick = 0, previousUS = 500_000
         var elapsed = 0.0
@@ -366,6 +391,8 @@ public extension MIDIFile {
     }
 
     private init(source: MIDIFile, timeline: [TempoSegment], tracks: [MIDITrack]? = nil, end: Double? = nil) {
+        notatedOpeningPattern = source.notatedOpeningPattern
+        sourceOpeningBPM = source.sourceOpeningBPM
         renderedOpeningQuarters = source.renderedOpeningQuarters
         writtenBars = source.writtenBars
         ppqn = source.ppqn; self.tracks = tracks ?? source.tracks; endQuarter = end ?? source.endQuarter; segments = timeline

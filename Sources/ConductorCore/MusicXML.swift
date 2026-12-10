@@ -61,6 +61,8 @@ public enum MusicXMLReadError: Error, Equatable, LocalizedError, Sendable {
 
 public struct MusicXMLScore: Sendable {
     public let barMap: WrittenBarMap
+    let openingDirection: ConductingPattern?
+    let openingMetronomePulse: ConductingPattern?
     public let caesuraQuarters: Set<Double>
     /// Additional MIDI attacks MuseScore may render for ornaments, in concert pitch.
     /// These ranges are for export validation, not entrances on the written beat grid.
@@ -80,8 +82,8 @@ public struct MusicXMLScore: Sendable {
 
     /// A tie/ornament can defeat staff recognition without changing any barline.
     /// Prove the simpler map against the meter, final measure and every downbeat
-    /// attack in both exports. Only the validated bar map leaves this path.
-    public static func rehearsalBars(data: Data, midi: MIDIFile) throws -> WrittenBarMap {
+    /// attack in both exports. Use the validated bars and their opening directions for rehearsal.
+    public static func rehearsalTimeline(data: Data, midi: MIDIFile) throws -> MIDIFile {
         let notation = try MusicXMLScore(data: data, barlinesOnly: true)
         try notation.validateBarExtent(of: midi)
         let ticks = Double(midi.ppqn)
@@ -96,7 +98,7 @@ public struct MusicXMLScore: Sendable {
         guard !matched.isEmpty, matched == notation.downbeatAttacks else {
             throw MusicalError("MusicXML and MIDI attacks do not establish matching barlines.")
         }
-        return notation.barMap
+        return midi.usingWrittenScore(notation)
     }
 
     public func validateBarExtent(of midi: MIDIFile) throws {
@@ -135,6 +137,8 @@ public struct MusicXMLScore: Sendable {
         guard Set(definitionIDs).count == definitionIDs.count else {
             throw MusicXMLReadError.unsupportedCue(.unestablishedPlayback("Duplicate part IDs."))
         }
+        var conductingDirections = Set<ConductingPattern>()
+        var metronomePulses = Set<ConductingPattern>()
         var writtenTempos = Set<Double>()
         var cadenzaDirections = Set<Double>()
         var tempoDirections = Set<Double>()
@@ -214,6 +218,10 @@ public struct MusicXMLScore: Sendable {
                             writtenTempos.insert(q)
                         }
                         let words = types.filter { $0.name == "words" }.map(\.text).joined(separator: " ").lowercased()
+                        if index == 0, abs(q) < 1e-9 {
+                            conductingDirections.formUnion(types.compactMap(\.explicitConductingDirection))
+                            metronomePulses.formUnion(types.compactMap(\.metronomePulse))
+                        }
                         if let firstWord = words.split(whereSeparator: { !$0.isLetter }).first,
                            firstWord == "cadenza" || firstWord == "kadenz" {
                             cadenzaDirections.insert(q)
@@ -393,6 +401,8 @@ public struct MusicXMLScore: Sendable {
         } else { firstNumber = 1 }
         barMap = WrittenBarMap(meter: meter, pickupQuarters: first.endQuarter < meter.quartersPerBar ? first.endQuarter : 0,
                                firstMeasure: firstNumber)
+        openingDirection = conductingDirections.count == 1 ? conductingDirections.first : nil
+        openingMetronomePulse = metronomePulses.count == 1 ? metronomePulses.first : nil
         staves = parsedStaves
         writtenTempoQuarters = writtenTempos
         cadenzaDirectionQuarters = cadenzaDirections
@@ -424,6 +434,31 @@ private final class MusicXMLNode {
     init(name: String, attributes: [String: String]) {
         self.name = name
         self.attributes = attributes
+    }
+
+    var explicitConductingDirection: ConductingPattern? {
+        guard name == "words" else { return nil }
+        // Isolate standalone directions, including "Allegro (in two)".
+        for phrase in text.lowercased().components(separatedBy: .punctuationCharacters) {
+            let words = phrase.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            switch words {
+            case "in 2", "in two", "conduct in 2", "conduct in two", "in due": return .two
+            case "in 6", "in six", "conduct in 6", "conduct in six", "in sei": return .six
+            default: continue
+            }
+        }
+        return nil
+    }
+
+    var metronomePulse: ConductingPattern? {
+        guard name == "metronome", child("per-minute") != nil,
+              children.filter({ $0.name == "beat-unit" }).count == 1 else { return nil }
+        let dots = children.filter { $0.name == "beat-unit-dot" }.count
+        switch (child("beat-unit")?.text, dots) {
+        case ("eighth", 0): return .six
+        case ("quarter", 1): return .two
+        default: return nil
+        }
     }
 
     func child(_ name: String) -> MusicXMLNode? { children.first { $0.name == name } }

@@ -109,13 +109,13 @@ final class PreparedPerformance {
             }
         }
         let dest = clicks.floatChannelData![0]; dest.initialize(repeating: 0, count: Int(count))
-        for beat in 0..<timing.totalBeats {
-            let seconds = timing.beatTime(beat)
+        for click in timing.clicks {
+            let seconds = click.time
             guard seconds >= position-1e-8, seconds < end else { continue }
             let offset = Int((seconds*rate).rounded()-Double(first))
             let length = min(Int(rate * 0.04), Int(count)-offset)
             guard offset >= 0, length > 0 else { continue }
-            let downbeat = timing.position(seconds).beat == 0
+            let downbeat = click.beat == 0
             for i in 0..<length {
                 let t = Double(i)/rate
                 let gain = t < 0.002 ? 0.0001 * pow(600, t/0.002) : 0.06 * pow(0.0001/0.06, min(1,(t-0.002)/0.033))

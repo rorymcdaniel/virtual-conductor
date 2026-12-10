@@ -93,6 +93,13 @@ struct MainView: View {
     private var conductor: some View {
         VStack(spacing: 0) {
             if !model.clean { header }
+            if model.state == .ready, let midi = model.prepared?.midi, midi.barMap.meter == .sixEight {
+                let number = midi.openingConductingPattern.pulseCount
+                Text(midi.usesDefaultConductingPattern
+                     ? "This piece will be conducted in 2, the 6/8 default."
+                     : "This piece will be conducted in \(number).")
+                    .font(.callout).padding(.horizontal).padding(.vertical, 4)
+            }
             if let limitation = model.importLimitations, model.state != .running {
                 Text("Play-along ready. " + limitation)
                     .font(.callout).foregroundStyle(.orange).padding(.horizontal).padding(.vertical, 4)

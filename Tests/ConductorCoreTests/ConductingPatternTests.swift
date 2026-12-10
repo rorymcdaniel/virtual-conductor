@@ -1,0 +1,141 @@
+import XCTest
+import ConductorCore
+@testable import VirtualConductor
+
+final class ConductingPatternTests: XCTestCase {
+    // Two bars of 6/8, with one written attack on each barline.
+    private func midi(tempo: Int?) throws -> MIDIFile {
+        var track: [UInt8] = [0, 0xff, 0x58, 4, 6, 3, 36, 8]
+        if let tempo {
+            track += [0, 0xff, 0x51, 3, UInt8(tempo >> 16), UInt8(truncatingIfNeeded: tempo >> 8), UInt8(truncatingIfNeeded: tempo)]
+        }
+        for _ in 0..<2 { track += [0, 0x90, 60, 90, 0x8b, 0x20, 0x80, 60, 0] }
+        track += [0, 0xff, 0x2f, 0]
+        let header = Array("MThd".utf8) + [0,0,0,6,0,0,0,1,1,0xe0] as [UInt8]
+        return try MIDIFile(data: Data(header + Array("MTrk".utf8) + [0,0,0,UInt8(track.count)] + track))
+    }
+
+    func testOpeningMIDITempoChoosesRehearsalPulse() throws {
+        XCTAssertEqual(try midi(tempo: 1_481_481).openingConductingPattern, .six) // dotted quarter = 27
+        XCTAssertEqual(try midi(tempo: 322_581).openingConductingPattern, .two)  // dotted quarter = 124
+        XCTAssertEqual(try midi(tempo: 1_000_000).openingConductingPattern, .two)
+        XCTAssertFalse(try midi(tempo: 1_000_000).usesDefaultConductingPattern)
+        XCTAssertEqual(try midi(tempo: nil).openingConductingPattern, .two)
+        XCTAssertTrue(try midi(tempo: nil).usesDefaultConductingPattern)
+    }
+
+    func testOpeningDirectionsAndMetronomeUnitsChooseThePulseOnlyWhereTheyApply() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        func imported(_ us: Int?, _ words: String, _ marking: String = "", later: String = "", brokenTie: Bool = false) throws -> ScorePreparation.Loaded {
+            let note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>3</duration></note>"
+            let xml = """
+                <score-partwise><part id="S"><measure number="1">
+                <attributes><divisions>1</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+                <direction><direction-type><words>\(words)</words>\(marking)</direction-type></direction>
+                \(note)</measure><measure number="2"><direction><direction-type><words>\(later)</words></direction-type></direction>
+                \(note)\(brokenTie ? "<note><chord/><pitch><step>D</step><octave>4</octave></pitch><duration>3</duration><tie type=\"stop\"/></note>" : "")</measure></part></score-partwise>
+                """
+            try Data(xml.utf8).write(to: url)
+            return ScorePreparation.Loaded(musicXML: url, identity: nil, midi: try midi(tempo: us), midiFingerprint: "test")
+        }
+        let eighth = "<metronome><beat-unit>eighth</beat-unit><per-minute>120</per-minute></metronome>"
+        let dotted = "<metronome><beat-unit>quarter</beat-unit><beat-unit-dot/><per-minute>50</per-minute></metronome>"
+        XCTAssertEqual(try imported(1_481_481, "In two").midi.openingConductingPattern, .two)
+        XCTAssertEqual(try imported(322_581, "In 6").midi.openingConductingPattern, .six)
+        XCTAssertEqual(try imported(1_000_000, "", eighth).midi.openingConductingPattern, .six)
+        XCTAssertEqual(try imported(800_000, "", eighth).midi.openingConductingPattern, .six)
+        XCTAssertEqual(try imported(800_000, "", dotted, later: "in six").midi.openingConductingPattern, .two)
+        XCTAssertEqual(try imported(322_581, "", eighth).midi.openingConductingPattern, .two)
+        let barlines = try imported(nil, "Conduct in six", brokenTie: true)
+        XCTAssertNil(barlines.score)
+        XCTAssertTrue(barlines.hasWrittenBars)
+        XCTAssertEqual(barlines.midi.openingConductingPattern, .six)
+        XCTAssertFalse(barlines.midi.usesDefaultConductingPattern)
+    }
+
+    func testPreparatoryBatonAndReferenceClicksFollowTheChosenPulse() throws {
+        for (tempo, expectedQuarters) in [(750_000, [0.0, 1.5, 3, 4.5]),
+                                          (1_500_000, [0.0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5])] {
+            let score = try midi(tempo: tempo)
+            let prepared = try PreparedPerformance(midi: score, source: FollowingFixture.prepared().source,
+                                                   preparation: 0, passages: [])
+            let timing = prepared.timing, segment = prepared.segments[0]
+            XCTAssertEqual(timing.clicks.map(\.quarter), expectedQuarters)
+            let pulseCount = expectedQuarters.count / 2
+            XCTAssertEqual(timing.position(0).beat, pulseCount - 1)
+            for eighth in 0..<12 {
+                let quarter = Double(eighth) * 0.5
+                let t = timing.performanceTime(scoreSeconds: score.seconds(atQuarter: quarter))
+                let position = timing.position(t)
+                XCTAssertEqual(position.pattern, score.openingConductingPattern)
+                XCTAssertEqual(position.beat, eighth % 6 * pulseCount / 6)
+                let frame = Int((t * segment.clicks.format.sampleRate).rounded()) + 2
+                XCTAssertEqual(segment.clicks.floatChannelData![0][frame] != 0, expectedQuarters.contains(quarter))
+            }
+        }
+    }
+
+    func testPlayerSeesAnItalianSixAndAnOutwardTwoWithTheSameDownbeat() {
+        let downbeat = ConductorGeometry.point(beat: 0, phase: 0)
+        for pattern in [ConductingPattern.two, .six] {
+            func point(_ beat: Int, _ phase: Double = 0) -> CGPoint {
+                ConductorGeometry.point(pattern: pattern, beat: beat, phase: phase)
+            }
+            XCTAssertEqual(point(0), downbeat)
+            let landings = (0..<pattern.pulseCount).map { point($0) }
+            for index in landings.indices {
+                XCTAssertEqual(point(index, 1), landings[(index + 1) % pattern.pulseCount])
+                XCTAssertLessThan(point(index, 0.5).y, min(landings[index].y, point(index, 1).y))
+            }
+            let reach = landings.map { abs($0.x - downbeat.x) }.max()!
+            XCTAssertEqual(downbeat.y - point(pattern.pulseCount - 1, 0.5).y, reach, accuracy: 0.005)
+            if pattern == .two {
+                XCTAssertLessThan(point(1).x, downbeat.x)
+                XCTAssertLessThan(point(1).y, downbeat.y)
+            } else {
+                XCTAssertGreaterThan(point(1).x, downbeat.x)
+                XCTAssertGreaterThan(point(2).x, point(1).x)
+                XCTAssertLessThan(point(3).x, downbeat.x)
+                XCTAssertLessThan(point(4).x, point(3).x)
+                XCTAssertGreaterThan(point(5).x, point(4).x)
+                XCTAssertGreaterThan(point(3).y, [1, 2, 4, 5].map { point($0).y }.max()!)
+            }
+        }
+    }
+
+    func testPracticeTempoAndLiveNudgesPreserveTheImportedPattern() throws {
+        let score = try midi(tempo: 322_581)
+        let slower = try score.applyingTempoMarks([PracticeTempoMark(quarter: 0, bpm: 54)], boundaries: [0])
+        XCTAssertEqual(slower.openingBPM, 54, accuracy: 0.001)
+        XCTAssertEqual(slower.openingConductingPattern, .two)
+        let prepared = try PreparedPerformance(midi: slower, source: FollowingFixture.prepared().source, preparation: 0, passages: [])
+        _ = prepared.nudgeTempo(by: 2, at: prepared.timing.prepSeconds, currentRate: 1, time: 1)
+        XCTAssertEqual(prepared.timing.pattern(atQuarter: 0), .two)
+    }
+
+    func testLocalStraussOpeningsWhenExportsAreAvailable() throws {
+        guard let path = ProcessInfo.processInfo.environment["VC_SIX_EIGHT_EXPORTS"] else {
+            throw XCTSkip("Set VC_SIX_EIGHT_EXPORTS to the folder containing the Andante and Rondo exports.")
+        }
+        let directory = URL(fileURLWithPath: path)
+        for (name, expectedPattern, dottedQuarter) in [("Andante", ConductingPattern.six, 27.0), ("Rondo", .two, 124.0)] {
+            let base = directory.appendingPathComponent(name)
+            let midi = try MIDIFile(data: Data(contentsOf: base.appendingPathExtension("mid")))
+            let score = ScorePreparation.Loaded(musicXML: base.appendingPathExtension("musicxml"),
+                                                identity: nil, midi: midi, midiFingerprint: name)
+            XCTAssertTrue(score.hasWrittenBars)
+            XCTAssertEqual(score.midi.openingBPM / 1.5, dottedQuarter, accuracy: 0.001)
+            XCTAssertEqual(score.midi.openingConductingPattern, expectedPattern)
+            if name == "Rondo" {
+                let timing = try PerformanceTiming(midi: score.midi, preparatoryMeasures: 0)
+                let pickup = timing.position(timing.prepSeconds)
+                XCTAssertEqual(pickup.beat, 1)
+                XCTAssertEqual(pickup.f, 1.0 / 3, accuracy: 1e-8)
+                let downbeat = try XCTUnwrap(timing.clicks.first(where: { $0.beat == 0 }))
+                XCTAssertEqual(downbeat.quarter, 1)
+                XCTAssertEqual(timing.position(downbeat.time).measure, 1)
+            }
+        }
+    }
+}

@@ -56,18 +56,18 @@ struct ScorePreparation {
                 let parsed = try MusicXMLScore(data: data)
                 do {
                     try Self.validateMapping(score: parsed, midi: midi)
-                    self.midi = midi.usingWrittenBars(parsed.barMap)
+                    self.midi = midi.usingWrittenScore(parsed)
                 } catch {
                     guard let mapped = midi.mappingCaesuras(at: parsed.caesuraQuarters) else { throw error }
                     try Self.validateMapping(score: parsed, midi: mapped)
-                    self.midi = mapped.usingWrittenBars(parsed.barMap)
+                    self.midi = mapped.usingWrittenScore(parsed)
                 }
                 hasWrittenBars = true
                 score = parsed; unavailable = nil
             } catch {
                 if midi.barMap.meter == .sixEight, let data,
-                   let bars = try? MusicXMLScore.rehearsalBars(data: data, midi: midi) {
-                    self.midi = midi.usingWrittenBars(bars)
+                   let rehearsal = try? MusicXMLScore.rehearsalTimeline(data: data, midi: midi) {
+                    self.midi = rehearsal
                     hasWrittenBars = true
                 } else { self.midi = midi }
                 score = nil; unavailable = error.localizedDescription

@@ -31,7 +31,7 @@ final class MeasureStartTests: XCTestCase {
 
     func testMatchingWrittenPickupCuesItsLastTwoEighthsBeforeMeasureOne() throws {
         let note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>"
-        let meter = "<attributes><divisions>1</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>"
+        let meter = "<attributes><divisions>1</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes><direction><direction-type><words>In six</words></direction-type></direction>"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
         func load(firstFullMeasure: [String], renderedPickup: Bool = false) throws -> ScorePreparation.Loaded {
@@ -73,6 +73,7 @@ final class MeasureStartTests: XCTestCase {
         let xml = """
             <score-partwise><part id="S">
             <measure number="0"><attributes><divisions>4</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+            <direction><direction-type><words>In six</words></direction-type></direction>
             <note><rest/><duration>1</duration></note></measure>
             <measure number="1"><note><rest/><duration>12</duration></note></measure>
             <measure number="2"><note><rest/><duration>11</duration></note></measure>
@@ -81,7 +82,7 @@ final class MeasureStartTests: XCTestCase {
         let notation = try MusicXMLScore(data: Data(xml.utf8))
         XCTAssertEqual(notation.measures.map(\.startQuarter), [0, 0.25, 3.25])
         XCTAssertEqual(notation.endQuarter, 6)
-        let timing = try PerformanceTiming(midi: sixEightMIDI().usingWrittenBars(notation.barMap), preparatoryMeasures: 0)
+        let timing = try PerformanceTiming(midi: sixEightMIDI().usingWrittenScore(notation), preparatoryMeasures: 0)
         let lead = timing.position(0)
         XCTAssertEqual(lead.beat, 4)
         XCTAssertEqual(lead.f, 0.5, accuracy: 1e-9)

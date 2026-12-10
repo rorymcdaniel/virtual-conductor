@@ -78,18 +78,19 @@ struct ConductorSurface: NSViewRepresentable {
                 ]).draw(at: CGPoint(x: box.minX + 18, y: box.minY + 42))
             }
         }
+        let pattern = p?.pattern ?? .four
         if model.guide {
             let path = NSBezierPath(); path.lineWidth = 1; path.setLineDash([3,7],count:2,phase:0)
-            for beat in 0..<4 { for n in 0...80 { let point = xy(ConductorGeometry.point(beat:beat,phase:Double(n)/80)); if n == 0 { path.move(to:point) } else { path.line(to:point) } } }
+            for beat in 0..<pattern.pulseCount { for n in 0...80 { let point = xy(ConductorGeometry.point(pattern:pattern,beat:beat,phase:Double(n)/80)); if n == 0 { path.move(to:point) } else { path.line(to:point) } } }
             NSColor(calibratedRed:0.16,green:0.23,blue:0.30,alpha:1).setStroke(); path.stroke()
         }
         if let timing = snapshot.timing, snapshot.state != .ready, snapshot.state != .error, p?.ended == false, !model.utilityOpen {
             for n in 0..<45 {
                 let q = timing.position(max(snapshot.segmentStart,snapshot.time-Double(45-n)*0.0045))
-                dot(xy(ConductorGeometry.point(beat:q.beat,phase:q.f)),radius:2+Double(n)/45*2,color:NSColor(calibratedRed:182/255,green:230/255,blue:222/255,alpha:Double(n)/45*0.45))
+                dot(xy(ConductorGeometry.point(pattern:q.pattern,beat:q.beat,phase:q.f)),radius:2+Double(n)/45*2,color:NSColor(calibratedRed:182/255,green:230/255,blue:222/255,alpha:Double(n)/45*0.45))
             }
         }
-        dot(xy(ConductorGeometry.point(beat:p?.beat ?? 0,phase:p?.f ?? 0)),radius:7,color:p?.ended == true ? .gray : NSColor(calibratedRed:228/255,green:1,blue:247/255,alpha:1))
+        dot(xy(ConductorGeometry.point(pattern:pattern,beat:p?.beat ?? 0,phase:p?.f ?? 0)),radius:7,color:p?.ended == true ? .gray : NSColor(calibratedRed:228/255,green:1,blue:247/255,alpha:1))
     }
 }
 
