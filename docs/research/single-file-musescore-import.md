@@ -18,7 +18,25 @@ After saving edits in MuseScore, choose **Add revision…** and select the updat
 
 Also import a solo violin staff containing double stops. Verify import succeeds without a warning about multiple players, both pitches are absent from the WAV, and both are retained in the score reference.
 
-## Available today
+## Library verification, December 10, 2026
+
+The packaged app was exercised through **Score library → Add piece… → I play this part → Prepare rehearsal → Start** on macOS 27.2.1 with MuseScore Studio 4.7.8. The synthetic score has two exposed horn parts, a violin double stop and a two-staff piano. The conductor opened stopped with Solo Horn selected, played, and reopened from its shelf cover. **Add revision…** preselected Solo Horn. Choosing Orchestral Horn reversed the mute, and switching back restored the first setup.
+
+The following measurements are stereo RMS over quarter-second windows from the rendered WAVs. The orchestral horn fader was saved at −9 dB.
+
+| WAV | Solo Horn attack, 0 s | Orchestral Horn, 4.5 s |
+| --- | ---: | ---: |
+| Full saved mix | 0.0248881 | 0.0109277 |
+| Solo Horn muted | 0.0000000 | 0.0108303 |
+| Orchestral Horn muted | 0.0248881 | 0.0000032 |
+
+Run the fixture test with `VC_MUSESCORE_IMPORT_CHECK=1 swift test --filter MuseScoreImportTests`. It checks the written solo entrance and MIDI attack, both violin pitches, the source bytes, opposite mutes, and the restored settings. A separate revision test within this workflow lowers the orchestral horn by 12 dB and compares its new level to the original. Canceled preparation, a missing mute source and a silent render leave the previously playable revision available.
+
+A repeat fixture opened at 120 BPM with the selected horn muted and a pre-Start notice explaining that live following and long-rest cues were unavailable. Start reached Performing. After quitting and reopening, the app displayed the same notice and selected part. With the double-stop fixture, long-rest cues remained available while following was unavailable.
+
+These tests measured digital audio and exercised transport. Listening on the owner's concert score, with its installed sounds, headphones and live instrument, remains an owner trial.
+
+## Companion and command-line workflows before library import
 
 Virtual Conductor already prepares a rehearsal from one local `.mscz`. From **Score library**, choose **Open conductor** (or **Return to conductor**) → **MuseScore rehearsal…**. On first use, choose **Install / update MuseScore companion**, then reload and enable the Virtual Conductor plugin in MuseScore. Open and save the score in MuseScore with the desired accompaniment mix. Run **Plugins → Virtual Conductor** and leave its connection window open. Back in Virtual Conductor, choose **Choose saved score…**, select the same file, then **Prepare rehearsal**. To keep the prepared files in the library, return to **Score library → Save current rehearsal…**. [Rehearsal guide](../musescore-rehearsal.md) · [Conductor controls](../../Sources/VirtualConductor/MainView.swift) · [Library controls](../../Sources/VirtualConductor/ScoreLibraryView.swift)
 
@@ -40,4 +58,4 @@ On December 10, 2026, a synthetic export check on the installed MuseScore Studio
 
 The agreed import workflow can build on [the existing exporter](../../Sources/VirtualConductor/MuseScoreLink.swift), [the library workflow](../../Sources/VirtualConductor/ScoreLibraryView.swift) and [the tempo-transfer tool](../../Scripts/transfer-performance-tempo.py). For the alternative renderer, see the [webmscore project](https://github.com/LibreScore/webmscore) and [MuseScore 4 port](https://github.com/crespinl/webmscore). MuseScore documents how sounds and effects depend on the installed instruments and plugins. [MuseSounds](https://handbook.musescore.org/sound-and-playback/musesounds) · [VST instruments and mixer settings](https://handbook.musescore.org/sound-and-playback/working-with-vst-and-vsti)
 
-Direct import would inherit the conductor’s current 4/4 requirement. Cues also depend on matching written and played positions, with limits for pickups, repeats and jumps. [MIDI reader](../../Sources/ConductorCore/MIDI.swift) · [Rehearsal guide](../musescore-rehearsal.md)
+Direct import inherits the conductor’s current 4/4 requirement. Cues also depend on matching written and played positions, with limits for pickups, repeats and jumps. [MIDI reader](../../Sources/ConductorCore/MIDI.swift) · [Rehearsal guide](../musescore-rehearsal.md)

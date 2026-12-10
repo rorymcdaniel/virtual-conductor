@@ -8,6 +8,27 @@ struct PracticeTempo {
         var marks: [PracticeTempoMark] = []
         var deleted: Set<Double> = []
         var isEmpty: Bool { marks.isEmpty && deleted.isEmpty }
+
+        func carried(to midi: MIDIFile, boundaries: Set<Double>) -> Edits {
+            let withinScore = marks.filter { $0.quarter < midi.endQuarter }
+            let deletions = deleted.intersection(boundaries.union(midi.segments.map(\.quarter)))
+            func fits(_ marks: [PracticeTempoMark], _ deleted: Set<Double>) -> Bool {
+                (try? midi.applyingTempoMarks(marks, boundaries: boundaries, deleted: deleted)) != nil
+            }
+            if fits(withinScore, deletions) { return Edits(marks: withinScore, deleted: deletions) }
+            // Later marks bound earlier ones. Keep fitting instructions when
+            // one passage exceeds the time-stretch range of the edited audio.
+            var kept = Edits()
+            for mark in withinScore.sorted(by: { $0.quarter > $1.quarter }) {
+                let candidate = [mark] + kept.marks
+                if fits(candidate, []) { kept.marks = candidate }
+            }
+            for quarter in deletions.sorted(by: >) {
+                let candidate = kept.deleted.union([quarter])
+                if fits(kept.marks, candidate) { kept.deleted = candidate }
+            }
+            return kept
+        }
     }
 
     let marks: [PracticeTempoMark]

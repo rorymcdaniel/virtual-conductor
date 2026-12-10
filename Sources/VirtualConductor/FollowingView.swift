@@ -24,7 +24,9 @@ struct FollowingView: View {
             Text("Use headphones, including open-back headphones with modest leakage. The solo instrument should be prominent at the microphone.")
                 .font(.callout).foregroundStyle(.secondary)
             Picker("Solo staff", selection: $values.solo) {
-                Text("Choose solo staff").tag(Optional<MusicXMLStaffID>.none)
+                if let solo = model.activeVersion?.importedSolo, model.scorePreparation.staves.isEmpty {
+                    Text(solo.name).tag(Optional(solo.reference))
+                } else { Text("Choose solo staff").tag(Optional<MusicXMLStaffID>.none) }
                 ForEach(model.scorePreparation.staves, id: \.id) { staff in Text(staff.displayName).tag(Optional(staff.id)) }
             }.disabled(model.scorePreparation.staves.isEmpty || model.activeVersion?.importedSolo != nil)
             if let reason = model.scorePreparation.unavailableReason {

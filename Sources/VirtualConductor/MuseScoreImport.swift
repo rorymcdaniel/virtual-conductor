@@ -96,7 +96,7 @@ final class MuseScoreImport {
                                        midi: directory.appendingPathComponent("score.mid"),
                                        wav: directory.appendingPathComponent("accompaniment.wav"),
                                        musicXML: directory.appendingPathComponent("score.musicxml"))
-            try FileManager.default.copyItem(at: source, to: files.score)
+            try FileManager.default.copyItem(at: source.resolvingSymlinksInPath(), to: files.score)
             try await export(files.score, to: files.musicXML)
             let roster = directory.appendingPathComponent("parts.json")
             try await ScoreProcess.run(URL(fileURLWithPath: "/usr/bin/python3"),

@@ -272,7 +272,7 @@ struct MainView: View {
                 HStack {
                     Text(model.longRestSetup.availability).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button(model.scorePreparation.following.enabled ? "Live following: on…" : "Live following…") {
+                    Button(model.scorePreparation.following.enabled && model.importedFollowingAvailable ? "Live following: on…" : "Live following…") {
                         model.followingOpen = true
                     }.disabled(!editable || model.state == .waiting)
                 }

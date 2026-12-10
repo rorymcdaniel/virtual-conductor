@@ -6,6 +6,9 @@ public struct WaitPoint: Codable, Equatable, Sendable {
     public var beat: Double
     public init(measure: Int, beat: Double) { self.measure = measure; self.beat = beat }
     public var quarter: Double { (Double(measure) - 1) * 4 + beat - 1 }
+    public func hasEntrance(in notes: [MIDINote]) -> Bool {
+        notes.contains { abs($0.startQuarter - quarter) < 1e-7 }
+    }
 }
 
 /// All locations are on the score's linear quarter-note timeline, in concert pitch.
@@ -27,11 +30,11 @@ public struct FollowingPlan: Sendable {
             throw MusicalError("Live following needs a pitched solo staff without microtones or unpitched notes.")
         }
         for i in notes.indices.dropFirst() where notes[i].startQuarter < notes[i-1].endQuarter - 1e-7 {
-            throw MusicalError("Live following currently needs one solo note at a time. Choose a monophonic solo staff.")
+            throw MusicalError("This staff contains overlapping notes. Live following currently tracks one solo pitch at a time.")
         }
         for wait in waits {
             guard wait.measure >= 1, wait.beat.isFinite, wait.beat >= 1, wait.beat < 5,
-                  notes.contains(where: { abs($0.startQuarter - wait.quarter) < 1e-7 }) else {
+                  wait.hasEntrance(in: notes) else {
                 throw MusicalError("Each wait point must be at a solo note attack in MusicXML (measure and beat, including fractional beats). A rest or tied continuation cannot cue an entrance.")
             }
         }

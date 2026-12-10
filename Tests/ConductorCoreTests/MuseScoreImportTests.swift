@@ -54,7 +54,12 @@ import ConductorCore
             XCTAssertEqual(model.state, .running, model.message)
             model.pause()
         }
-        let draft = try await MuseScoreImport.open(source)
+        let disposable = root.appendingPathComponent("Editable.mscz")
+        try original.write(to: disposable)
+        let shortcut = root.appendingPathComponent("Score link.mscz")
+        try FileManager.default.createSymbolicLink(at: shortcut, withDestinationURL: disposable)
+        let draft = try await MuseScoreImport.open(shortcut)
+        try FileManager.default.removeItem(at: disposable)
         XCTAssertEqual(draft.parts.map(\.name), ["Solo Horn", "Orchestral Horn", "Solo Violin"])
         let model = launch()
         model.startInLibrary()
@@ -66,8 +71,8 @@ import ConductorCore
         XCTAssertEqual(model.scorePreparation.selectedStaffID, horn.reference)
         let prepared = try XCTUnwrap(model.prepared)
         var config = model.scorePreparation.following
-        config.waits = [WaitPoint(measure: 1, beat: 1)]
-        XCTAssertEqual(try model.followingPlan(configuration: config).waits, [0])
+        config.waits = [WaitPoint(measure: 1, beat: 1.00000001)]
+        XCTAssertEqual(try model.followingPlan(configuration: config).waits.first ?? -1, 0, accuracy: 1e-7)
         XCTAssertTrue(prepared.midi.tracks.flatMap(\.noteEvents).contains { $0.startQuarter == 0 && $0.pitch == 60 })
         let fullWAV = root.appendingPathComponent("full.wav")
         try await ScoreProcess.run(ScoreProcess.museScore, [source.path, "-o", fullWAV.path], log: root.appendingPathComponent("full.log"))
@@ -171,6 +176,42 @@ import ConductorCore
         XCTAssertEqual(violinLaunch.importLimitations, model.importLimitations)
         XCTAssertEqual(violinLaunch.prepared?.practice.planned.openingBPM, 120)
         await play(violinLaunch)
+        // Exercise failures against an already playable revision.
+        let catalog = model.library.versions
+        let archived = try Data(contentsOf: violinVersion.wav)
+        let versionsRoot = violinVersion.directory.deletingLastPathComponent()
+        let directories = try FileManager.default.contentsOfDirectory(atPath: versionsRoot.path).sorted()
+        let cancel = Task {
+            try await model.importScore(draft, solo: horn, destination: .revision(of: violinVersion, samePart: false), name: "Canceled")
+        }
+        cancel.cancel()
+        do { try await cancel.value; XCTFail("Published a canceled import") } catch is CancellationError {}
+
+        // Remove only the staged snapshot to force the native mute helper to fail.
+        try FileManager.default.removeItem(at: draft.files.score)
+        do {
+            try await model.importScore(draft, solo: horn, destination: .revision(of: violinVersion, samePart: false), name: "Missing staff")
+            XCTFail("Published a revision without a mute target")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("Could not prepare the solo staff"), error.localizedDescription) }
+
+        // A full-length silent WAV is also a failed accompaniment render.
+        let silent = root.appendingPathComponent("Silent.wav")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+        let silence = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160000))
+        silence.frameLength = silence.frameCapacity
+        do {
+            let output = try AVAudioFile(forWriting: silent, settings: format.settings)
+            try output.write(from: silence)
+        }
+        await model.load(midi: violinVersion.midi, wav: silent, musicXML: violinVersion.musicXML,
+                         newVersionName: "Silent render", importedSolo: violin)?.value
+        XCTAssertTrue(model.message.contains("accompaniment is silent"), model.message)
+        XCTAssertEqual(model.library.versions, catalog)
+        XCTAssertEqual(model.activeVersion, violinVersion)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: versionsRoot.path).sorted(), directories)
+        XCTAssertEqual(try Data(contentsOf: violinVersion.wav), archived)
+        model.openFromLibrary(violinVersion)
+        await play(model)
         XCTAssertEqual(try Data(contentsOf: source), original)
     }
 }

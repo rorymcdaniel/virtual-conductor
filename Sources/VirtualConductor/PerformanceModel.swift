@@ -325,7 +325,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
             do {
                 let replacement = try await Task.detached(priority: .userInitiated) {
                     try FileManager.default.copyItem(at: url, to: staged)
-                    let source = try PreparedPerformance.load(staged)
+                    let source = try PreparedPerformance.load(staged, requireAccompaniment: version.importedSolo != nil)
                     let duration = Double(source.frameLength) / source.format.sampleRate
                     try ScorePreparation.Loaded.validateMapping(score: score, midi: old.midi)
                     guard abs(duration - old.duration) <= 1 / min(source.format.sampleRate, old.source.format.sampleRate),
@@ -423,7 +423,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     let score = ScorePreparation.Loaded(musicXML: musicXML, identity: scoreIdentity, midi: parsed,
                                                         midiFingerprint: fingerprint, keptTiming: preservingTake, versionKey: version?.settingsKey,
                                                         importedSolo: version?.importedSolo?.reference)
-                    return (midi: score.midi, source: try PreparedPerformance.load(wav), fingerprint: fingerprint, score: score)
+                    return (midi: score.midi, source: try PreparedPerformance.load(wav, requireAccompaniment: version?.importedSolo != nil), fingerprint: fingerprint, score: score)
                 }.value
                 guard token == run else { return }
                 if version != nil, version?.importedSolo == nil, musicXML != nil, let reason = result.score.unavailable { throw MusicalError(reason) }
@@ -456,8 +456,11 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     if inherit { edits = prepared?.practice.edits ?? .init() }
                     else if importedSolo == nil { edits = try savedTempoEdits(for: creating ? result.fingerprint : tempoKey) }
                     if importedSolo != nil && inherit {
-                        edits.marks.removeAll { $0.quarter >= result.midi.endQuarter }
-                        edits.deleted.formIntersection(boundaries.union(result.midi.segments.map(\.quarter)))
+                        let carried = edits.carried(to: result.midi, boundaries: boundaries)
+                        if carried.marks != edits.marks || carried.deleted != edits.deleted {
+                            warning += " Practice tempo edits that no longer fit this score were skipped."
+                        }
+                        edits = carried
                     }
                     _ = try result.midi.applyingTempoMarks(edits.marks, boundaries: boundaries, deleted: edits.deleted)
                 } catch {
@@ -481,9 +484,8 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                         seed.reportMeasures = seed.reportMeasures.filter { $0 <= result.midi.measures }
                         seed.freePassages.removeAll { $0.end > (candidate.score?.endQuarter ?? result.midi.endQuarter) }
                         let staff = candidate.staves.first { $0.id == importedSolo.reference }
-                        let attacks = staff.map { Set($0.notes.map(\.startQuarter)) }
                         seed.waits.removeAll { wait in
-                            wait.quarter >= result.midi.endQuarter || attacks.map { !$0.contains(wait.quarter) } == true
+                            wait.quarter >= result.midi.endQuarter || staff.map { !wait.hasEntrance(in: $0.notes) } == true
                         }
                         if let initialFollowing, seed.waits.count != initialFollowing.waits.count {
                             warning += " Wait points without a corresponding solo entrance were skipped."

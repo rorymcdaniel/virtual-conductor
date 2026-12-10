@@ -4,6 +4,15 @@ import ConductorCore
 @testable import VirtualConductor
 
 final class PracticeTempoTests: XCTestCase {
+    func testRevisionRetainsCompatibleTempoEditsWhenAnotherMarkExceedsTheNewRange() throws {
+        let midi = try MIDIFile(data: rampMIDI())
+        let valid = PracticeTempoMark(quarter: 1, bpm: 85)
+        let changed = PracticeTempo.Edits(marks: [valid, .init(quarter: 3, bpm: 500)], deleted: [4.5])
+        let carried = changed.carried(to: midi, boundaries: [0, 4.5])
+        XCTAssertEqual(carried.marks, [valid])
+        XCTAssertEqual(carried.deleted, [4.5])
+    }
+
     func testMarkInsideRallentandoSurvivesGeneratedStepsUntilWrittenOrLocalMark() throws {
         let xml = """
         <score-partwise><part-list><score-part id="S"><part-name>Solo</part-name></score-part></part-list>

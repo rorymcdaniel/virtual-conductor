@@ -53,11 +53,17 @@ final class PreparedPerformance {
     static func cadenzaReleaseEnd(_ passage: CompiledCadenza, timing: PerformanceTiming) -> Double {
         timing.performanceTime(scoreSeconds: min(passage.returnSeconds, passage.startSeconds + 3))
     }
-    static func load(_ url: URL) throws -> AVAudioPCMBuffer {
+    static func load(_ url: URL, requireAccompaniment: Bool = false) throws -> AVAudioPCMBuffer {
         let file = try AVAudioFile(forReading: url)
         guard file.length > 0, file.length < Int64(UInt32.max), let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else { throw NativeError.message("The WAV is empty or too long.") }
         try file.read(into: buffer)
-        guard buffer.floatChannelData != nil else { throw NativeError.message("The WAV could not be decoded as PCM.") }
+        guard let channels = buffer.floatChannelData else { throw NativeError.message("The WAV could not be decoded as PCM.") }
+        if requireAccompaniment {
+            let audible = (0..<Int(buffer.format.channelCount)).contains { channel in
+                UnsafeBufferPointer(start: channels[channel], count: Int(buffer.frameLength)).contains { abs($0) > 1e-7 }
+            }
+            guard audible else { throw MusicalError("The accompaniment is silent. Check the other parts and their mixer settings in MuseScore.") }
+        }
         return buffer
     }
     static func makeSegment(source: AVAudioPCMBuffer, timing: PerformanceTiming, position: Double, end: Double, ringOutUntil: Double? = nil) throws -> AudioSegment {
