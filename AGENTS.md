@@ -30,6 +30,10 @@ of operating the tool. Development should let the owner spend time using the
 tool instead of managing its construction. Own implementation and follow-through;
 ask about product decisions only when necessary.
 
+Assume deployment for every task unless the owner specifies otherwise. For app
+changes, install the verified release at `/Applications/Virtual Conductor.app`,
+launch that copy, and verify the installed behavior before reporting completion.
+
 ## Git workflow
 
 The user owns product decisions; agents own engineering, including Git
