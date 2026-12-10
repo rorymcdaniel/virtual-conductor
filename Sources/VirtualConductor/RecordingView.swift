@@ -82,7 +82,7 @@ struct RecordingView: View {
                     positionFields("To", measure: $model.endMeasure, beat: $model.endBeat)
                     Spacer(minLength: 0)
                 }.disabled(locked)
-                Text("The end is a beat boundary. Choose up to 32 measures in 4/4. Changes apply to your next take.")
+                Text("The end is a beat boundary. Choose up to 32 measures. Changes apply to your next take.")
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(8)
         } label: { Label("Passage", systemImage: "music.note.list") }
@@ -95,8 +95,8 @@ struct RecordingView: View {
             RecordingNumberField("Measure", value: Double(measure.wrappedValue), integer: true) {
                 measure.wrappedValue = $0.isFinite && $0 >= Double(Int.min) && $0 < Double(Int.max) ? Int($0) : 0
             }.frame(width: 58).textFieldStyle(.roundedBorder)
-            Text("Beat").foregroundStyle(.secondary)
-            Picker("Beat", selection: beat) { ForEach(1...4, id: \.self) { Text("\($0)").tag($0) } }
+            Text(model.passageMeter == .sixEight ? "Written eighth" : "Beat").foregroundStyle(.secondary)
+            Picker("Written beat", selection: beat) { ForEach(1...model.passageMeter.writtenBeatsPerBar, id: \.self) { Text("\($0)").tag($0) } }
                 .labelsHidden().frame(width: 60)
         }.font(.callout)
     }
@@ -147,26 +147,36 @@ struct RecordingView: View {
     private func takeSection(_ take: RecordedTake) -> some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("\(position(take.range.start)) to \(position(take.range.end))")
-                        .font(.callout.weight(.medium))
-                    Text("\(take.duration.formatted(.number.precision(.fractionLength(3)))) seconds")
-                        .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("\(position(take.range.start)) to \(position(take.range.end))")
+                            .font(.callout.weight(.medium))
+                        Text("\(take.duration.formatted(.number.precision(.fractionLength(3)))) seconds")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(action: model.play) {
+                        Label(model.playing ? "Stop playback" : "Play take", systemImage: model.playing ? "stop.fill" : "play.fill")
+                    }.disabled(locked || (model.hearBeats && !model.beats.isEmpty && !validBeatMap))
+                    Button("Export WAV", action: model.exportWAV).disabled(locked)
                 }
-                Spacer()
-                Button(action: model.play) { Label(model.playing ? "Stop playback" : "Play take", systemImage: model.playing ? "stop.fill" : "play.fill") }
-                    .disabled(locked || (model.hearBeats && !model.beats.isEmpty && !validBeatMap))
-                Button("Export WAV", action: model.exportWAV).disabled(locked)
-            }
-            if !model.beats.isEmpty {
-                HStack {
-                    Toggle("Hear detected beats over take", isOn: $model.hearBeats)
-                    Text("Click level").font(.caption)
-                    Slider(value: $model.clickLevel, in: 0...1).frame(width: 120).accessibilityLabel("Detected beat click level")
-                }.disabled(locked)
-                Text("Higher clicks mark downbeats. The original recording is unchanged.").font(.caption).foregroundStyle(.secondary)
-            }
+                if model.beats.isEmpty {
+                    Text("Analyze the take or create a manual draft to see the conductor during playback.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    HStack {
+                        Toggle("Hear conducting clicks over take", isOn: $model.hearBeats)
+                        Text("Click level").font(.caption)
+                        Slider(value: $model.clickLevel, in: 0...1).frame(width: 120).accessibilityLabel("Conducting click level")
+                    }.disabled(locked)
+                    Text("Higher clicks mark downbeats. WAV export contains the original recording.").font(.caption).foregroundStyle(.secondary)
+                    if model.playing, validBeatMap {
+                        RecordingBeatPreview(time: model.playbackTime, position: model.reviewPosition)
+                            .frame(height: 160)
+                        Text(model.playbackTime.formatted(.number.precision(.fractionLength(3))) + " s")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
             }.padding(8)
         } label: { Label("Current take", systemImage: "waveform") }
     }
@@ -212,24 +222,14 @@ struct RecordingView: View {
     private var reviewSection: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 22) {
-                    VStack(spacing: 0) {
-                        HStack { Text("Measure").frame(width: 62); Text("Beat").frame(width: 42); Text("Recording seconds").frame(width: 142); Text("BPM").frame(width: 72); Text("Timing source").frame(width: 150) }
-                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.bottom, 8)
-                        ScrollView {
-                            LazyVStack(spacing: 6) {
-                                ForEach(model.beats.indices, id: \.self) { index in beatRow(index) }
-                            }
-                        }.frame(height: 215)
-                    }
-                    VStack(spacing: 8) {
-                        RecordingBeatPreview(beats: model.playing ? model.beats : [], time: model.playbackTime)
-                            .frame(minWidth: 230, minHeight: 160)
-                        Text("Preview follows take playback")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(model.playbackTime.formatted(.number.precision(.fractionLength(3))) + " s")
-                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    }.frame(maxWidth: .infinity)
+                VStack(spacing: 0) {
+                    HStack { Text("Measure").frame(width: 62); Text(model.reviewTiming?.midi.barMap.meter == .sixEight ? "Eighth" : "Beat").frame(width: 48); Text("Recording seconds").frame(width: 142); Text("Quarter BPM").frame(width: 80); Text("Timing source").frame(width: 150) }
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.bottom, 8)
+                    ScrollView {
+                        LazyVStack(spacing: 6) {
+                            ForEach(model.beats.indices, id: \.self) { index in beatRow(index) }
+                        }
+                    }.frame(height: 215)
                 }
                 Text(model.approved ? "Approved for export. Your score and performance audio have not been changed." : "Draft — listen first. Adjust beats here only if the timing needs correction.")
                     .font(.callout).foregroundStyle(model.approved ? Color.green : Color.secondary)
@@ -246,16 +246,17 @@ struct RecordingView: View {
 
     private func beatRow(_ index: Int) -> some View {
         let beat = model.beats[index]
+        let written = model.reviewTiming?.midi.writtenPosition(atQuarter: beat.quarter, includingEnd: true)
         return HStack {
-            Text("\(Int(floor(beat.quarter / 4)) + 1)").frame(width: 62)
-            Text("\(Int(beat.quarter.truncatingRemainder(dividingBy: 4)) + 1)").frame(width: 42)
+            Text(written.map { String($0.measure) } ?? "—").frame(width: 62)
+            Text(written.map { $0.beat.formatted(.number.precision(.fractionLength(0...3))) } ?? "—").frame(width: 48)
             RecordingNumberField("Recording seconds", value: beat.time) {
                 model.editBeat(index: index, time: $0)
             }
                 .textFieldStyle(.roundedBorder).frame(width: 142)
                 .accessibilityLabel("\(position(beat.quarter)) recording seconds")
                 .disabled(locked)
-            Text(tempoLabel(index)).frame(width: 72)
+            Text(tempoLabel(index)).frame(width: 80)
             Text(model.origins.indices.contains(index) ? model.origins[index].label : "Manual timing")
                 .font(.caption).foregroundStyle(model.origins.indices.contains(index) && model.origins[index] == .inferred ? .orange : .secondary)
                 .frame(width: 150, alignment: .leading)
@@ -264,13 +265,16 @@ struct RecordingView: View {
 
     private func tempoLabel(_ index: Int) -> String {
         guard index + 1 < model.beats.count else { return "End" }
-        let interval = model.beats[index + 1].time - model.beats[index].time
-        guard interval > 0, interval.isFinite else { return "—" }
-        return (60 / interval).formatted(.number.precision(.fractionLength(1)))
+        let bpm = model.beats[index].quarterBPM(until: model.beats[index + 1])
+        guard bpm > 0, bpm.isFinite else { return "—" }
+        return bpm.formatted(.number.precision(.fractionLength(1)))
     }
 
     private func position(_ quarter: Double) -> String {
-        "measure \(Int(floor(quarter / 4)) + 1), beat \(Int(quarter.truncatingRemainder(dividingBy: 4)) + 1)"
+        guard let score = model.reviewTiming?.midi,
+              let written = score.writtenPosition(atQuarter: quarter, includingEnd: true) else { return "—" }
+        let unit = score.barMap.meter == .sixEight ? "eighth" : "beat"
+        return "measure \(written.measure), \(unit) \(written.beat.formatted(.number.precision(.fractionLength(0...3))))"
     }
 }
 
@@ -323,34 +327,22 @@ private struct RecordingNumberField: View {
 
 /// Sampled only from the model's playback clock; rendering never advances time.
 private struct RecordingBeatPreview: View {
-    let beats: [BeatTime]
     let time: Double
-
-    private func scoreQuarter(at time: Double) -> Double? {
-        guard beats.count >= 2, beats.allSatisfy({ $0.time.isFinite && $0.quarter.isFinite }),
-              let first = beats.first, let last = beats.last, time >= first.time, time < last.time else { return nil }
-        for index in 1..<beats.count where beats[index].time <= beats[index - 1].time { return nil }
-        for index in 0..<(beats.count - 1) {
-            let a = beats[index], b = beats[index + 1]
-            guard b.time > a.time else { continue }
-            if time < b.time { return a.quarter + (time - a.time) / (b.time - a.time) * (b.quarter - a.quarter) }
-        }
-        return nil
-    }
+    let position: (Double) -> ConductingPosition?
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.055, green: 0.075, blue: 0.105))
             Canvas { context, size in
                 let scale = min(size.width / 1.65, size.height / 0.95)
-                func location(_ q: Double) -> CGPoint {
-                    let point = ConductorGeometry.point(beat: Int(floor(q)) % 4, phase: q - floor(q))
+                func location(_ p: ConductingPosition) -> CGPoint {
+                    let point = ConductorGeometry.point(pattern: p.pattern, beat: p.beat, phase: p.f)
                     return CGPoint(x: size.width / 2 + point.x * scale, y: size.height * 0.22 + point.y * scale)
                 }
-                guard let q = scoreQuarter(at: time) else { return }
+                guard let q = position(time) else { return }
                 var trail = Path(), started = false
                 for i in 0...24 {
-                    guard let old = scoreQuarter(at: time - 0.24 + Double(i) * 0.01) else { continue }
+                    guard let old = position(time - 0.24 + Double(i) * 0.01) else { continue }
                     if started { trail.addLine(to: location(old)) } else { trail.move(to: location(old)); started = true }
                 }
                 context.stroke(trail, with: .color(.cyan.opacity(0.4)), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
@@ -358,7 +350,7 @@ private struct RecordingBeatPreview: View {
                 context.fill(Path(ellipseIn: CGRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10)), with: .color(.cyan))
             }
             VStack {
-                Text(scoreQuarter(at: time).map { "\(Int(floor($0 / 4)) + 1)" } ?? "—")
+                Text(position(time).flatMap { p in p.measure.map { "m. \($0) · In \(p.pattern.pulseCount)" } } ?? "—")
                     .font(.title2.monospacedDigit().weight(.medium)).foregroundStyle(.white)
                 Spacer()
             }.padding(.top, 10)

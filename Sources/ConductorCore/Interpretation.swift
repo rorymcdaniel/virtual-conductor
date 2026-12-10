@@ -4,6 +4,10 @@ public struct BeatTime: Codable, Equatable, Sendable {
     public var quarter: Double
     public var time: Double
     public init(quarter: Double, time: Double) { self.quarter = quarter; self.time = time }
+
+    public func quarterBPM(until next: BeatTime) -> Double {
+        60 * (next.quarter - quarter) / (next.time - time)
+    }
 }
 
 public struct PassageRange: Codable, Equatable, Sendable {
@@ -30,14 +34,33 @@ public struct AnalysisResult: Equatable, Sendable {
 /// Offline interpretation only. None of these operations changes score or playback timing.
 public enum Interpretation {
     public static func range(startMeasure: Int, startBeat: Int, endMeasure: Int, endBeat: Int, midi: MIDIFile) throws -> PassageRange {
-        guard startMeasure >= 1, endMeasure >= 1, (1...4).contains(startBeat), (1...4).contains(endBeat) else {
-            throw MusicalError("Use whole measure numbers and beats 1–4.")
-        }
-        let start = (Double(startMeasure) - 1) * 4 + Double(startBeat) - 1
-        let end = (Double(endMeasure) - 1) * 4 + Double(endBeat) - 1
-        guard end > start, end <= midi.endQuarter else { throw MusicalError("The end must follow the start and stay within the score.") }
-        guard end - start <= 128 else { throw MusicalError("Choose a short passage of at most 32 measures for this first version.") }
+        guard let start = midi.quarter(atWrittenMeasure: startMeasure, beat: Double(startBeat)),
+              let end = midi.quarter(atWrittenMeasure: endMeasure, beat: Double(endBeat), includingEnd: true),
+              end > start else { throw MusicalError("Choose written beat boundaries within the score, with the end after the start.") }
+        guard end - start <= 32 * midi.barMap.meter.quartersPerBar else { throw MusicalError("Choose a passage of at most 32 measures.") }
         return PassageRange(start: start, end: end)
+    }
+
+    private static func writtenBoundaries(_ range: PassageRange, midi: MIDIFile?) throws -> [Double] {
+        let length = range.end - range.start
+        let meter = midi?.barMap.meter ?? .fourFour
+        guard length > 0, length <= 32 * meter.quartersPerBar else { throw MusicalError("Choose a passage of at most 32 measures.") }
+        guard let midi else {
+            guard length.rounded() == length else { throw MusicalError("Choose whole written beats.") }
+            return (0...Int(length)).map { range.start + Double($0) }
+        }
+        guard let start = midi.writtenPosition(atQuarter: range.start),
+              let end = midi.writtenPosition(atQuarter: range.end, includingEnd: true)
+        else { throw MusicalError("The passage must stay within the score.") }
+        var quarters = [range.start]
+        for measure in start.measure...end.measure {
+            for beat in 1...meter.writtenBeatsPerBar {
+                if let q = midi.quarter(atWrittenMeasure: measure, beat: Double(beat)), q > quarters.last!, q < range.end {
+                    quarters.append(q)
+                }
+            }
+        }
+        return quarters + [range.end]
     }
 
     public static func detectNotes(samples: [Float], sampleRate: Double) -> [ObservedNote] {
@@ -68,14 +91,14 @@ public enum Interpretation {
         return notes
     }
 
-    public static func analyze(samples: [Float], sampleRate: Double, reference: [MIDINote], range: PassageRange) throws -> AnalysisResult {
+    public static func analyze(samples: [Float], sampleRate: Double, reference: [MIDINote], range: PassageRange, midi: MIDIFile? = nil) throws -> AnalysisResult {
         guard !samples.isEmpty, sampleRate.isFinite, sampleRate > 0, Double(samples.count) / sampleRate <= 120.1 else { throw MusicalError("Record a take up to two minutes long.") }
         let observed = detectNotes(samples: samples, sampleRate: sampleRate)
         try Task.checkCancellation()
-        return try align(observed: observed, reference: reference, range: range, duration: Double(samples.count) / sampleRate)
+        return try align(observed: observed, reference: reference, range: range, duration: Double(samples.count) / sampleRate, midi: midi)
     }
 
-    public static func align(observed: [ObservedNote], reference: [MIDINote], range: PassageRange, duration: Double) throws -> AnalysisResult {
+    public static func align(observed: [ObservedNote], reference: [MIDINote], range: PassageRange, duration: Double, midi: MIDIFile? = nil) throws -> AnalysisResult {
         let notes = reference.enumerated().filter { _, n in n.endQuarter > n.startQuarter && n.endQuarter > range.start && n.startQuarter < range.end }
             .sorted { a, b in a.element.startQuarter == b.element.startQuarter ? a.offset < b.offset : a.element.startQuarter < b.element.startQuarter }
             .map { _, n in MIDINote(pitch: n.pitch, startQuarter: max(range.start, n.startQuarter), endQuarter: min(range.end, n.endQuarter)) }
@@ -112,13 +135,13 @@ public enum Interpretation {
         var anchors = matched.map { BeatTime(quarter: $0.0.startQuarter, time: $0.1.start) }
         let last = matched.last!
         anchors.append(BeatTime(quarter: last.0.endQuarter, time: last.1.end))
-        var beats: [BeatTime] = [], q = range.start
-        while q <= range.end {
+        var beats: [BeatTime] = []
+        for q in try writtenBoundaries(range, midi: midi) {
             var a = anchors[0], b = anchors[1]
             for k in 1..<anchors.count { a = anchors[k - 1]; b = anchors[k]; if q <= b.quarter { break } }
             let time = a.time + (q - a.quarter) * (b.time - a.time) / (b.quarter - a.quarter)
             guard time >= 0, time <= duration else { throw MusicalError("The passage boundaries fall outside the detected performance. Choose boundaries closer to the played notes and record through the end boundary.") }
-            beats.append(BeatTime(quarter: q, time: Double(fixed(time))!)); q += 1
+            beats.append(BeatTime(quarter: q, time: Double(fixed(time))!))
         }
         try validate(beats, duration: duration)
         let origins: [BeatOrigin] = beats.map { beat in
@@ -133,26 +156,36 @@ public enum Interpretation {
         guard beats.count >= 2 else { throw MusicalError("At least two beat boundaries are required.") }
         for i in beats.indices {
             guard beats[i].time.isFinite, beats[i].time >= 0, beats[i].time <= duration else { throw MusicalError("Every beat time must be inside the recording.") }
+            guard beats[i].quarter.isFinite, i == 0 || beats[i].quarter > beats[i - 1].quarter else {
+                throw MusicalError("Written positions must increase strictly.")
+            }
             if i > 0 && beats[i].time <= beats[i - 1].time { throw MusicalError("Beat times must increase strictly.") }
         }
     }
 
-    public static func manual(range: PassageRange, start: Double, end: Double, duration: Double) throws -> [BeatTime] {
-        let length = range.end - range.start
-        guard length.isFinite, length >= 1, length <= 128, length.rounded() == length else { throw MusicalError("Choose a short passage of at most 32 measures for this first version.") }
-        let beats = (0...Int(length)).map { BeatTime(quarter: range.start + Double($0), time: start + (end - start) * Double($0) / length) }
+    public static func manual(range: PassageRange, start: Double, end: Double, duration: Double, midi: MIDIFile? = nil) throws -> [BeatTime] {
+        let beats = try writtenBoundaries(range, midi: midi).map { quarter in
+            BeatTime(quarter: quarter, time: start + (end - start) * (quarter - range.start) / (range.end - range.start))
+        }
         try validate(beats, duration: duration)
         return beats
     }
 
-    public static func simplify(_ beats: [BeatTime], duration: Double) throws -> [BeatTime] {
+    public static func simplify(_ beats: [BeatTime], duration: Double, midi: MIDIFile? = nil) throws -> [BeatTime] {
         try validate(beats, duration: duration)
+        func isBarline(_ quarter: Double) -> Bool {
+            guard let midi else { return quarter.truncatingRemainder(dividingBy: 4) == 0 }
+            return midi.writtenPosition(atQuarter: quarter, includingEnd: true)?.beat == 1
+        }
         var proposed = beats, first = 0
         while first < proposed.count - 1 {
             var last = first + 1
-            while last < proposed.count - 1 && proposed[last].quarter.truncatingRemainder(dividingBy: 4) != 0 { last += 1 }
+            while last < proposed.count - 1 && !isBarline(proposed[last].quarter) { last += 1 }
             let start = proposed[first].time, end = proposed[last].time
-            for i in (first + 1)..<last { proposed[i].time = start + (end - start) * Double(i - first) / Double(last - first) }
+            for i in (first + 1)..<last {
+                let fraction = (beats[i].quarter - beats[first].quarter) / (beats[last].quarter - beats[first].quarter)
+                proposed[i].time = start + (end - start) * fraction
+            }
             first = last
         }
         return proposed
@@ -185,14 +218,20 @@ public enum Interpretation {
 
     public static func csv(beats: [BeatTime], range: PassageRange, midi: MIDIFile, duration: Double) throws -> String {
         try validate(beats, duration: duration)
-        var lines = ["measure,beat,quarter_note_bpm,recording_seconds,action"], previous: String?
-        for i in 0..<(beats.count - 1) {
-            let b = beats[i], tempo = fixed(60 / (beats[i + 1].time - b.time))
-            if tempo != previous { lines.append("\(Int(floor(b.quarter / 4)) + 1),\(Int(b.quarter.truncatingRemainder(dividingBy: 4)) + 1),\(tempo),\(fixed(b.time)),set") }
+        func location(_ quarter: Double) throws -> String {
+            guard let position = midi.writtenPosition(atQuarter: quarter) else { throw MusicalError("A timing point falls outside the score.") }
+            let number = position.beat.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).grouping(.never).precision(.fractionLength(0...7)))
+            return "\(position.measure),\(number)"
+        }
+        let beatColumn = midi.barMap.meter == .sixEight ? "written_eighth" : "beat"
+        var lines = ["measure,\(beatColumn),quarter_note_bpm,recording_seconds,action"], previous: String?
+        for (beat, next) in zip(beats, beats.dropFirst()) {
+            let tempo = fixed(beat.quarterBPM(until: next))
+            if tempo != previous { lines.append("\(try location(beat.quarter)),\(tempo),\(fixed(beat.time)),set") }
             previous = tempo
         }
         if range.end < midi.endQuarter {
-            lines.append("\(Int(floor(range.end / 4)) + 1),\(Int(range.end.truncatingRemainder(dividingBy: 4)) + 1),\(fixed(midi.tempo(atSeconds: midi.seconds(atQuarter: range.end)))),\(fixed(beats.last!.time)),restore_original_tempo")
+            lines.append("\(try location(range.end)),\(fixed(midi.tempo(atSeconds: midi.seconds(atQuarter: range.end)))),\(fixed(beats.last!.time)),restore_original_tempo")
         }
         return lines.joined(separator: "\r\n")
     }

@@ -4,12 +4,14 @@ public enum ScoreMeter: String, Codable, Sendable {
     case fourFour, sixEight
 
     public var positionUnit: String { self == .sixEight ? "Eighth" : "Quarter" }
+    public var writtenBeatsPerBar: Int { self == .sixEight ? 6 : 4 }
     public var quartersPerBar: Double { self == .sixEight ? 3 : 4 }
     public var quartersPerWrittenBeat: Double { self == .sixEight ? 0.5 : 1 }
 }
 
 /// Written measure numbers and positions on the MIDI quarter-note timeline.
 public struct WrittenBarMap: Codable, Equatable, Sendable {
+    public static let commonTime = WrittenBarMap(meter: .fourFour)
     public let meter: ScoreMeter
 
     /// Zero for a full opening bar. A pickup begins at score quarter zero.
@@ -74,8 +76,8 @@ public extension MIDIFile {
 
     /// One-based written eighths in 6/8 and quarters in 4/4. A pickup begins
     /// partway through its nominal bar, even though its first MIDI tick is zero.
-    func writtenPosition(atQuarter quarter: Double) -> (measure: Int, beat: Double)? {
-        guard quarter >= 0, quarter < endQuarter else { return nil }
+    func writtenPosition(atQuarter quarter: Double, includingEnd: Bool = false) -> (measure: Int, beat: Double)? {
+        guard quarter >= 0, quarter < endQuarter || (includingEnd && quarter == endQuarter) else { return nil }
         var measure = barMap.measure(atQuarter: quarter)
         // A written tuplet barline may fall between MIDI ticks. Classify its
         // nearest tick as the downbeat in both directions of the conversion.
@@ -99,13 +101,13 @@ public extension MIDIFile {
     }
 
     /// Snap an editable written position to the MIDI grid inside the same bar.
-    func quarter(atWrittenMeasure measure: Int, beat: Double) -> Double? {
-        guard measureRange.contains(measure), beat.isFinite else { return nil }
-        guard let notation = barMap.notationQuarter(measure: measure, beat: beat) else { return nil }
+    func quarter(atWrittenMeasure measure: Int, beat: Double, includingEnd: Bool = false) -> Double? {
+        guard measureRange.contains(measure) || (includingEnd && measure == measureRange.upperBound + 1),
+              beat.isFinite, let notation = barMap.notationQuarter(measure: measure, beat: beat) else { return nil }
         let start = barMap.startQuarter(of: measure)
         let q = onTickGrid(notation)
         guard q >= onTickGrid(start), q < onTickGrid(barMap.startQuarter(of: measure + 1)),
-              q < endQuarter else { return nil }
+              q < endQuarter || (includingEnd && q == endQuarter) else { return nil }
         return q
     }
 }

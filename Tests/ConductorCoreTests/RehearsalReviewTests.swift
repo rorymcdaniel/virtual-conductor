@@ -1,5 +1,6 @@
 import XCTest
-import ConductorCore
+import AVFoundation
+@testable import ConductorCore
 @testable import VirtualConductor
 
 final class TakeReviewTests: XCTestCase {
@@ -18,6 +19,16 @@ final class TakeReviewTests: XCTestCase {
         XCTAssertEqual(try TakeReviewAudio.render(samples: source, sampleRate: rate, beats: beats, clickLevel: 0), source)
         let loud = try TakeReviewAudio.render(samples: [Float](repeating: 1, count: 8000), sampleRate: rate, beats: beats, clickLevel: 1)
         XCTAssertLessThanOrEqual(loud.map(abs).max()!, 0.98001)
+    }
+    func testAccompanimentPreviewStartsOnRequestedSourceFrameAfterSilentLift() throws {
+        let score = try FollowingFixture.midi(quarters: 4).usingWrittenBars(WrittenBarMap(meter: .sixEight))
+        let source = try FollowingFixture.prepared().source
+        source.floatChannelData![0][6000] = 0.5 // eighth 4, 0.75 s at quarter = 120
+        let take = RecordedTake(samples: [0], sampleRate: 1, range: PassageRange(start: 1.5, end: 3),
+                                conducting: RecordedConducting(try PerformanceTiming(midi: score, preparatoryMeasures: 0)))
+        let segment = try take.accompanimentSegment(midi: score, source: source)
+        XCTAssertEqual(segment.music.floatChannelData![0][0], 0.5)
+        XCTAssertEqual(segment.music.frameLength, 6000)
     }
     func testOriginsDistinguishAttacksHeldBeatsAndRelease() throws {
         let reference = [MIDINote(pitch: 60, startQuarter: 0, endQuarter: 2), MIDINote(pitch: 62, startQuarter: 2, endQuarter: 3), MIDINote(pitch: 64, startQuarter: 3, endQuarter: 4)]
@@ -55,11 +66,55 @@ final class TakeReviewTests: XCTestCase {
         XCTAssertEqual(reopened.take?.samples, [0.1, -0.3, 0.8])
         XCTAssertEqual(reopened.beats[1].time, 0.2); XCTAssertEqual(reopened.origins[1], .manual)
         XCTAssertTrue(reopened.approved); XCTAssertFalse(reopened.heardPreview)
+        // The original v1 metadata has no conducting snapshot.
+        XCTAssertNil(reopened.take?.conducting)
+        let oldBeat = try XCTUnwrap(reopened.reviewPosition(at: 0.2))
+        XCTAssertEqual(oldBeat.measure, 1); XCTAssertEqual(oldBeat.beat, 1)
+        XCTAssertEqual(oldBeat.pattern, .four); XCTAssertEqual(oldBeat.f, 0, accuracy: 1e-8)
         reopened.setScore(score, fingerprint: "B")
         XCTAssertNil(reopened.take); XCTAssertTrue(reopened.savedTakes.isEmpty)
         reopened.setScore(score, fingerprint: "A")
         XCTAssertEqual(reopened.savedTakes.count, 2)
     }
+    func testRecordedPatternAndEntrancesSurviveReopeningWithDifferentRehearsalChoices() async throws {
+        let directory = root(); defer { try? FileManager.default.removeItem(at: directory) }
+        let score = try FollowingFixture.midi(quarters: 66).usingWrittenBars(WrittenBarMap(meter: .sixEight))
+        let timing = try PerformanceTiming(midi: score, preparatoryMeasures: 0,
+            patternEdits: .init(openingOverride: .two, changes: [17: .six, 21: .two]))
+        let library = TakeLibrary(root: directory)
+        let rate = 8000.0
+        var samples = [Float](repeating: 0, count: 60_000)
+        samples[4_000] = 0.75   // m. 17 downbeat
+        samples[52_000] = -0.5  // m. 21 downbeat
+        let model = RecordingModel(audio: PerformanceAudio(), library: library, copySamples: { _ in samples })
+        model.setScore(score, fingerprint: "markers")
+        model.finalizeCapture(CaptureStorage(rate: rate), rate: rate, range: PassageRange(start: 47, end: 62), timing: timing)
+        while model.busy { await Task.yield() }
+        model.manual()
+        let reopened = RecordingModel(audio: PerformanceAudio(), library: library)
+        reopened.setScore(score, fingerprint: "markers")
+        let review = try XCTUnwrap(reopened.reviewTiming)
+        for (second, pattern, measure) in [(0.499, ConductingPattern.two, 16), (0.5, .six, 17),
+                                           (6.499, .six, 20), (6.5, .two, 21)] {
+            let position = try XCTUnwrap(reopened.reviewPosition(at: second))
+            XCTAssertEqual(position.pattern, pattern)
+            XCTAssertEqual(position.measure, measure)
+        }
+        let take = try XCTUnwrap(reopened.take)
+        let clicks = try TakeReviewAudio.render(samples: take.samples, sampleRate: rate, beats: reopened.beats, clickLevel: 1, timing: review)
+        for frame in [4000, 6000, 8000, 10000, 52000, 58000] {
+            XCTAssertGreaterThan(clicks[(frame + 1)..<(frame + 150)].map(abs).max()!, 0.1)
+        }
+        for frame in [2000, 54000, 56000] {
+            XCTAssertTrue(clicks[frame..<(frame + 150)].allSatisfy { $0 == 0 })
+        }
+        let wav = Interpretation.encodeWAV(samples: take.samples, sampleRate: rate)
+        XCTAssertEqual(wav.count, 44 + samples.count * 2)
+        for (frame, pcm): (Int, Int16) in [(4000, 24575), (52000, -16384), (6000, 0)] {
+            XCTAssertEqual(wav.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 44 + frame * 2, as: Int16.self) }, pcm)
+        }
+    }
+
     func testFailedSaveKeepsTakeAndCanRetry() async throws {
         let directory = root(); defer { try? FileManager.default.removeItem(at: directory) }
         try Data([1]).write(to: directory)

@@ -73,6 +73,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     let museScore = MuseScoreLink()
     lazy var recording: RecordingModel = {
         let model = RecordingModel(audio: audio, library: takeLibrary, defaults: defaults)
+        model.rehearsalTiming = { [weak self] in self?.prepared?.timing }
         model.museScore = museScore
         model.onKeep = { [weak self] files in self?.load(midi: files.midi, wav: files.wav, musicXML: files.musicXML, scoreIdentity: self?.rehearsalLocation?.scoreIdentity, preservingTake: true) }
         return model

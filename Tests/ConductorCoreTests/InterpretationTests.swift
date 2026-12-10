@@ -7,6 +7,16 @@ final class InterpretationTests: XCTestCase {
         return try MIDIFile(data: Data(contentsOf: url))
     }
 
+    func testPassageRangeUsesWrittenEighthsIncludingPickupAndFinalBoundary() throws {
+        let score = try FollowingFixture.midi(quarters: 64)
+            .usingWrittenBars(WrittenBarMap(meter: .sixEight, pickupQuarters: 1, firstMeasure: 0))
+        XCTAssertEqual(try Interpretation.range(startMeasure: 0, startBeat: 5, endMeasure: 1, endBeat: 1, midi: score),
+                       PassageRange(start: 0, end: 1))
+        XCTAssertThrowsError(try Interpretation.range(startMeasure: 0, startBeat: 4, endMeasure: 1, endBeat: 1, midi: score))
+        XCTAssertEqual(try Interpretation.range(startMeasure: 17, startBeat: 4, endMeasure: 22, endBeat: 1, midi: score),
+                       PassageRange(start: 50.5, end: 64))
+    }
+
     func testManualCSVMatchesBrowserReference() throws {
         let source = Bundle.module.url(forResource: "reference", withExtension: "json", subdirectory: "Fixtures")!
         let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: source)) as! [String: Any]
@@ -16,6 +26,32 @@ final class InterpretationTests: XCTestCase {
         let beats = try Interpretation.manual(range: range, start: 0.5, end: 2, duration: 3)
         XCTAssertEqual(try Interpretation.csv(beats: beats, range: range, midi: score, duration: 3), expected)
         XCTAssertEqual(beats.map(\.time), [0.5, 0.875, 1.25, 1.625, 2])
+    }
+
+    func testWrittenEighthDraftAndExportPreserveQuarterTempoAndRubatoBarlines() throws {
+        let score = try FollowingFixture.midi(quarters: 66).usingWrittenBars(WrittenBarMap(meter: .sixEight))
+        let range = PassageRange(start: 47.5, end: 60.5)
+        var beats = try Interpretation.manual(range: range, start: 0, end: 6.5, duration: 8, midi: score)
+        XCTAssertEqual(beats.count, 27)
+        beats[1].time = 0.4
+        beats[25].time = 6.4
+        beats = try Interpretation.simplify(beats, duration: 8, midi: score)
+        XCTAssertEqual(beats[1], BeatTime(quarter: 48, time: 0.4))
+        XCTAssertEqual(beats[25], BeatTime(quarter: 60, time: 6.4))
+        let csv = try Interpretation.csv(beats: beats, range: range, midi: score, duration: 8)
+        XCTAssertTrue(csv.hasPrefix("measure,written_eighth,quarter_note_bpm,recording_seconds,action\r\n16,6,75.000,0.000,set"))
+        XCTAssertTrue(csv.contains("17,1,"))
+        XCTAssertTrue(csv.contains("21,2,120.000,6.500,restore_original_tempo"))
+        let notes = [MIDINote(pitch: 60, startQuarter: 47.5, endQuarter: 48),
+                     MIDINote(pitch: 62, startQuarter: 48, endQuarter: 60),
+                     MIDINote(pitch: 64, startQuarter: 60, endQuarter: 60.5)]
+        let observed = [ObservedNote(pitch: 60, start: 0, end: 0.4),
+                        ObservedNote(pitch: 62, start: 0.4, end: 6.4),
+                        ObservedNote(pitch: 64, start: 6.4, end: 6.5)]
+        let analysis = try Interpretation.align(observed: observed, reference: notes, range: range, duration: 8, midi: score)
+        XCTAssertEqual(analysis.beats.map(\.quarter), beats.map(\.quarter))
+        XCTAssertEqual(analysis.beats[1], beats[1])
+        XCTAssertEqual(analysis.beats[25], beats[25])
     }
 
     func testAlignmentInterpolatesAndAcceptsOctaveMatches() throws {

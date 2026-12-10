@@ -87,15 +87,25 @@ public struct PerformanceTiming: Sendable {
         return ConductingPatternEdits(openingOverride: openingPattern, changes: patternEdits.changes)
     }
 
+    /// The conducting landing at a written boundary, including a boundary rounded to a MIDI tick.
+    public func clickBeat(atQuarter quarter: Double) -> Int? {
+        let meter = midi.barMap.meter, pickup = midi.barMap.pickupQuarters
+        let unit = meter.quartersPerWrittenBeat
+        let nearest = pickup + ((quarter - pickup) / unit).rounded() * unit
+        guard abs(nearest - quarter) <= 0.5 / Double(midi.ppqn) + 1e-8 else { return nil }
+        let pattern = pattern(atQuarter: nearest)
+        let pulse = midi.barMap.phase(atQuarter: nearest) / pattern.quartersPerPulse
+        guard abs(pulse - pulse.rounded()) < 1e-8 else { return nil }
+        return Int(pulse.rounded()) % pattern.pulseCount
+    }
+
     /// Thin the written grid to the conducting pulses. A pickup can begin inside a pulse.
     public var clicks: some Sequence<ConductingClick> {
         (0..<totalBeats).lazy.compactMap { index -> ConductingClick? in
             let writtenUnit = midi.barMap.meter.quartersPerWrittenBeat
             let quarter = firstBeatQuarter + Double(index) * writtenUnit
-            let pattern = pattern(atQuarter: quarter)
-            let pulse = midi.barMap.phase(atQuarter: quarter) / pattern.quartersPerPulse
-            guard abs(pulse - pulse.rounded()) < 1e-8 else { return nil }
-            return ConductingClick(quarter: quarter, time: beatTime(index), beat: Int(pulse.rounded()) % pattern.pulseCount)
+            guard let beat = clickBeat(atQuarter: quarter) else { return nil }
+            return ConductingClick(quarter: quarter, time: beatTime(index), beat: beat)
         }
     }
 

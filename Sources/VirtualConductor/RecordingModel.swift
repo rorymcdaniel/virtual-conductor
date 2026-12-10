@@ -6,7 +6,22 @@ struct RecordedTake: Sendable {
     let samples: [Float]
     let sampleRate: Double
     let range: PassageRange
+    var conducting: RecordedConducting?
     var duration: Double { Double(samples.count)/sampleRate }
+
+    func timing(for midi: MIDIFile) throws -> PerformanceTiming {
+        try PerformanceTiming(midi: midi.usingWrittenBars(conducting?.bars ?? .commonTime),
+                              preparatoryMeasures: 0, patternEdits: conducting?.patterns ?? .init())
+    }
+
+    func accompanimentSegment(midi: MIDIFile, source: AVAudioPCMBuffer) throws -> AudioSegment {
+        let timing = try timing(for: midi)
+        let start = midi.seconds(atQuarter: range.start)
+        let end = min(Double(source.frameLength) / source.format.sampleRate, midi.seconds(atQuarter: range.end))
+        guard end > start else { throw MusicalError("The accompaniment ends before this passage.") }
+        return try PreparedPerformance.makeSegment(source: source, timing: timing,
+            position: timing.performanceTime(scoreSeconds: start), end: timing.performanceTime(scoreSeconds: end))
+    }
 }
 @MainActor final class RecordingModel: ObservableObject {
     @Published var inputs: [AudioDevice] = []
@@ -17,7 +32,16 @@ struct RecordedTake: Sendable {
     @Published var playing = false
     @Published var level: Float = 0
     @Published var message = "Enable an input to begin. No microphone monitoring."
-    @Published var take: RecordedTake?
+    @Published var take: RecordedTake? {
+        didSet { updateReviewTiming() }
+    }
+    private(set) var reviewTiming: PerformanceTiming?
+    var rehearsalTiming: (() -> PerformanceTiming?)?
+    var passageMeter: ScoreMeter { midi?.barMap.meter ?? .fourFour }
+    private func updateReviewTiming() {
+        guard let take, let midi else { reviewTiming = nil; return }
+        reviewTiming = try? take.timing(for: midi)
+    }
     @Published private(set) var savedTakes: [SavedTake] = []
     @Published private(set) var selectedTakeID: UUID?
     @Published private(set) var saveMessage = ""
@@ -57,7 +81,7 @@ struct RecordedTake: Sendable {
     private var takeGeneration: UInt64 = 0
     private var finalizing = false
     private var visible = false
-    private var recordRange: PassageRange?
+    private var recordingPassage: (range: PassageRange, timing: PerformanceTiming)?
     private var timer: Timer?
     private var analysis: Task<Void,Never>?
     init(audio: PerformanceAudio, library: TakeLibrary = TakeLibrary(), defaults: UserDefaults = .standard, permission: @escaping () async -> Bool = { await AVCaptureDevice.requestAccess(for:.audio) }, copySamples: @escaping (CaptureStorage) async -> [Float] = { storage in await Task.detached {
@@ -69,11 +93,16 @@ struct RecordedTake: Sendable {
         timer = Timer.scheduledTimer(withTimeInterval:0.04,repeats:true) { [weak self] _ in Task { @MainActor in self?.update() } }
     }
     func setScore(_ score: MIDIFile, fingerprint: String) {
-        guard fingerprint != self.fingerprint else { return }
+        guard fingerprint != self.fingerprint else { midi = score; updateReviewTiming(); return }
         guard preserveCurrentTake() else { return }
         close(); takeGeneration &+= 1; finalizing = false; busy = false
         self.fingerprint = fingerprint; midi = score; tracks = score.tracks; take = nil; takeInfo = nil; selectedTakeID = nil; beats = []; origins = []; approved = false; saveMessage = ""; saveFailed = false
-        startMeasure = 1; startBeat = 1; endMeasure = min(5, score.measures + 1); endBeat = 1
+        let opening = score.writtenPosition(atQuarter: 0)
+        startMeasure = score.barMap.firstMeasure; startBeat = Int(ceil(opening?.beat ?? 1))
+        let defaultBars = min(score.measures, 4)
+        let endQuarter = min(score.endQuarter, score.barMap.startQuarter(of: startMeasure + defaultBars))
+        let ending = score.writtenPosition(atQuarter: endQuarter, includingEnd: true)
+        endMeasure = ending?.measure ?? startMeasure; endBeat = Int(floor(ending?.beat ?? 1))
         let horns = tracks.indices.filter { tracks[$0].name.range(of:"horn|валторн",options:[.regularExpression,.caseInsensitive]) != nil && tracks[$0].notes > 3 && tracks[$0].noteEvents.first?.startQuarter == 0 }
         trackIndex = horns.count == 1 ? horns[0] : -1
         refreshHistory()
@@ -119,7 +148,10 @@ struct RecordedTake: Sendable {
         guard !busy, !recording, let midi, preserveCurrentTake() else { return }
         do {
             takeGeneration &+= 1
-            recordRange = try Interpretation.range(startMeasure:startMeasure,startBeat:startBeat,endMeasure:endMeasure,endBeat:endBeat,midi:midi)
+            let timing = try rehearsalTiming?() ?? PerformanceTiming(midi: midi, preparatoryMeasures: 0)
+            let range = try Interpretation.range(startMeasure: startMeasure, startBeat: startBeat,
+                                                 endMeasure: endMeasure, endBeat: endBeat, midi: timing.midi)
+            recordingPassage = (range, timing)
             stopPlayback(); analysis?.cancel(); try capture.start(); recording = true; message = "Recording — play freely, then Stop."
         } catch { message = error.localizedDescription }
     }
@@ -127,10 +159,12 @@ struct RecordedTake: Sendable {
         stopPlayback()
         guard recording else { return }
         recording = false; inputReady = false
-        guard let (storage,rate) = capture.finish(), let range = recordRange else { return }
-        finalizeCapture(storage,rate:rate,range:range)
+        guard let (storage,rate) = capture.finish(), let passage = recordingPassage else { return }
+        finalizeCapture(storage, rate: rate, range: passage.range, timing: passage.timing)
+        recordingPassage = nil
     }
-    func finalizeCapture(_ storage: CaptureStorage, rate: Double, range: PassageRange) {
+    func finalizeCapture(_ storage: CaptureStorage, rate: Double, range: PassageRange, timing: PerformanceTiming? = nil) {
+        let conducting = timing.map(RecordedConducting.init)
         let captureToken = takeGeneration, score = fingerprint, track = trackIndex, library = library
         finalizing = true; busy = true
         Task {
@@ -141,7 +175,7 @@ struct RecordedTake: Sendable {
             }
             let item = SavedTake(id: UUID(), created: Date(), score: score, sampleRate: rate, sampleCount: samples.count,
                                  range: range, trackIndex: track, beats: [], origins: [], approved: false,
-                                 manualStart: 0, manualEnd: Double(samples.count) / rate)
+                                 manualStart: 0, manualEnd: Double(samples.count) / rate, conducting: conducting)
             let error = await Task.detached { () -> String? in
                 do { try library.save(item, samples: samples); return nil }
                 catch { return error.localizedDescription }
@@ -150,14 +184,14 @@ struct RecordedTake: Sendable {
             // during finalization, but an old completion cannot replace the UI.
             guard captureToken == takeGeneration else {
                 if let error {
-                    pendingRecovery.append((item, RecordedTake(samples: samples, sampleRate: rate, range: range)))
+                    pendingRecovery.append((item, RecordedTake(samples: samples, sampleRate: rate, range: range, conducting: conducting)))
                     pendingRecoveryCount = pendingRecovery.count; saveFailed = true
                     saveMessage = "A completed take from the previous score could not be saved: " + error + ". It remains in memory; retry saving or export the unsaved take before quitting."
                 }
                 return
             }
             finalizing = false; busy = false
-            take = RecordedTake(samples: samples, sampleRate: rate, range: range)
+            take = RecordedTake(samples: samples, sampleRate: rate, range: range, conducting: conducting)
             takeInfo = item; selectedTakeID = item.id; beats = []; origins = []; approved = false
             manualStart = item.manualStart; manualEnd = item.manualEnd
             refreshHistory()
@@ -190,7 +224,7 @@ struct RecordedTake: Sendable {
         let item = SavedTake(id: takeInfo?.id ?? UUID(), created: takeInfo?.created ?? Date(), score: fingerprint,
                              sampleRate: take.sampleRate, sampleCount: take.samples.count, range: take.range,
                              trackIndex: trackIndex, beats: beats, origins: origins, approved: approved,
-                             manualStart: manualStart, manualEnd: manualEnd)
+                             manualStart: manualStart, manualEnd: manualEnd, conducting: take.conducting)
         takeInfo = item; selectedTakeID = item.id
         do {
             try library.save(item, samples: take.samples)
@@ -199,11 +233,12 @@ struct RecordedTake: Sendable {
         } catch { saveFailed = true; saveMessage = "Not saved: " + error.localizedDescription + ". Retry saving or export the WAV before closing." }
     }
     func restoreTake(_ id: UUID) {
-        guard !busy, !recording, let item = savedTakes.first(where: { $0.id == id }) else { return }
+        guard !busy, !recording, let midi, let item = savedTakes.first(where: { $0.id == id }) else { return }
         guard preserveCurrentTake() else { return }
         stopPlayback(); generation &+= 1; analysis?.cancel()
         do {
             let restored = try library.load(item)
+            _ = try restored.timing(for: midi)
             take = restored; takeInfo = item; selectedTakeID = id
             trackIndex = tracks.indices.contains(item.trackIndex) ? item.trackIndex : -1
             beats = item.beats; origins = item.origins.count == item.beats.count ? item.origins : item.beats.map { _ in .manual }
@@ -238,16 +273,26 @@ struct RecordedTake: Sendable {
     func play() {
         if playing { stopPlayback(); return }
         guard !recording,!busy,let take else { return }
-        do { if hearBeats && !beats.isEmpty { try Interpretation.validate(beats,duration:take.duration) }; let rendered = try TakeReviewAudio.render(samples: take.samples, sampleRate: take.sampleRate, beats: hearBeats ? beats : [], clickLevel: clickLevel)
+        do { if hearBeats && !beats.isEmpty { try Interpretation.validate(beats,duration:take.duration) }; let rendered = try TakeReviewAudio.render(samples: take.samples, sampleRate: take.sampleRate, beats: hearBeats ? beats : [], clickLevel: clickLevel, timing: reviewTiming)
             try audio.playTake(samples: rendered, sampleRate: take.sampleRate)
             playbackDuration = Double(rendered.count) / take.sampleRate; playbackTime = 0; playing = true }
         catch { message = error.localizedDescription }
     }
+    func reviewPosition(at time: Double) -> ConductingPosition? {
+        guard let timing = reviewTiming, let first = beats.first, time >= first.time,
+              let index = beats.firstIndex(where: { $0.time > time }), index > 0 else { return nil }
+        let a = beats[index - 1], b = beats[index]
+        guard a.time.isFinite, b.time.isFinite, a.quarter.isFinite, b.quarter.isFinite, b.time > a.time else { return nil }
+        let fraction = (time - a.time) / (b.time - a.time)
+        let quarter = a.quarter + fraction * (b.quarter - a.quarter)
+        let seconds = timing.midi.seconds(atQuarter: quarter)
+        return timing.position(timing.performanceTime(scoreSeconds: seconds))
+    }
     func analyze() {
         guard !busy,!recording,let take,tracks.indices.contains(trackIndex) else { return }
         stopPlayback(); approved = false; busy = true; generation &+= 1; let token = generation
-        let notes = tracks[trackIndex].noteEvents
-        let task = Task.detached { try Interpretation.analyze(samples:take.samples,sampleRate:take.sampleRate,reference:notes,range:take.range) }
+        let notes = tracks[trackIndex].noteEvents, score = reviewTiming?.midi
+        let task = Task.detached { try Interpretation.analyze(samples:take.samples,sampleRate:take.sampleRate,reference:notes,range:take.range,midi:score) }
         analysis = Task {
             do {
                 let result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
@@ -257,14 +302,14 @@ struct RecordedTake: Sendable {
             } catch { guard token == generation else { return }; busy = false; message = error.localizedDescription + " Use manual timing if needed." }
         }
     }
-    func manual() { guard let take else { return }; proposal { try Interpretation.manual(range:take.range,start:manualStart,end:manualEnd,duration:take.duration) } }
-    func simplify() { guard let take else { return }; proposal { try Interpretation.simplify(beats,duration:take.duration) } }
+    func manual() { guard let take else { return }; proposal { try Interpretation.manual(range:take.range,start:manualStart,end:manualEnd,duration:take.duration,midi:reviewTiming?.midi) } }
+    func simplify() { guard let take else { return }; proposal { try Interpretation.simplify(beats,duration:take.duration,midi:reviewTiming?.midi) } }
     private func proposal(_ work: () throws -> [BeatTime]) { stopPlayback(); approved = false; do { beats = try work(); origins = beats.map { _ in .manual }; persistDraft(); message = "Draft ready. Hear the accompaniment, or adjust timing if needed." } catch { message = error.localizedDescription } }
     func editBeat(index: Int, time: Double) { guard beats.indices.contains(index), beats[index].time != time else { return }; stopPlayback(); approved = false; beats[index].time = time; if origins.indices.contains(index) { origins[index] = .manual }; persistDraft() }
     func changeTrack() { generation &+= 1; analysis?.cancel(); beats = []; origins = []; approved = false; busy = false; persistDraft() }
     func approve() { guard let take else { return }; do { try Interpretation.validate(beats,duration:take.duration); approved = true; persistDraft(); message = "Approved for CSV export. Score and performance are unchanged." } catch { approved = false; message = error.localizedDescription } }
     func refreshLinkedScore(_ score: MIDIFile, fingerprint: String) {
-        midi = score; self.fingerprint = fingerprint; tracks = score.tracks; persistDraft(); refreshHistory()
+        midi = score; self.fingerprint = fingerprint; tracks = score.tracks; updateReviewTiming(); persistDraft(); refreshHistory()
     }
     func hearAccompaniment() {
         guard !busy, !recording, let take, let midi, let link = museScore else { return }
@@ -275,14 +320,14 @@ struct RecordedTake: Sendable {
                 guard token == generation else { busy = false; return }
                 let previewMIDI = try MIDIFile(data: Data(contentsOf: files.midi))
                 let source = try PreparedPerformance.load(files.wav)
-                let timing = try PerformanceTiming(midi: previewMIDI, preparatoryMeasures: 0)
-                let start = previewMIDI.seconds(atQuarter: take.range.start)
-                let end = min(Double(source.frameLength)/source.format.sampleRate, previewMIDI.seconds(atQuarter: take.range.end))
-                let segment = try PreparedPerformance.makeSegment(source: source, timing: timing, position: start, end: end)
+                let segment = try take.accompanimentSegment(midi: previewMIDI, source: source)
+                audio.setRate(1)
                 try audio.play(segment, immediate: true)
-                // Timer uses the same host clock as normal playback, offset to this passage.
-                playbackDuration = end-start; playbackTime = 0
-                previewOrigin = audio.audibleOrigin + start
+                // The rendered passage starts at its first approved recording timestamp.
+                let firstTime = beats.first?.time ?? 0
+                previewOrigin = audio.audibleOrigin + segment.position - firstTime
+                playbackDuration = firstTime + segment.end - segment.position
+                playbackTime = firstTime
                 accompanimentPlaying = true; playing = true; heardPreview = true; busy = false
                 message = "Listen to the accompaniment. Keep it if it follows your playing."
             } catch { busy = false; message = error.localizedDescription }
@@ -300,7 +345,7 @@ struct RecordedTake: Sendable {
         }
     }
     func exportCSV() {
-        guard approved, let take, let midi else { return }
+        guard approved, let take, let midi = reviewTiming?.midi else { return }
         do { let text = try Interpretation.csv(beats:beats,range:take.range,midi:midi,duration:take.duration); try save(Data(text.utf8),name:"virtual-conductor-tempo-map.csv") } catch { message = error.localizedDescription }
     }
     func exportWAV() { guard let take else { return }; do { try save(Interpretation.encodeWAV(samples:take.samples,sampleRate:take.sampleRate),name:"virtual-conductor-solo-take.wav") } catch { message = error.localizedDescription } }
