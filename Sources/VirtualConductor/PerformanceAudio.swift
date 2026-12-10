@@ -31,8 +31,7 @@ final class PreparedPerformance {
         let starts = [0.0] + compiled.map { timing.performanceTime(scoreSeconds: $0.returnSeconds) }
         let ends = compiled.map { max(timing.prepSeconds, timing.performanceTime(scoreSeconds: $0.startSeconds)) } + [end]
         segments = try zip(starts, ends).enumerated().map { index, bounds in
-            let release = index < compiled.count && compiled[index].startQuarter >= timing.startQuarter
-                ? Self.cadenzaReleaseEnd(compiled[index], timing: timing) : nil
+            let release = index < compiled.count ? Self.cadenzaReleaseEnd(compiled[index], timing: timing) : nil
             return try Self.makeSegment(source: source, timing: timing, position: bounds.0, end: bounds.1, ringOutUntil: release)
         }
     }
@@ -57,8 +56,10 @@ final class PreparedPerformance {
 
     /// A cadenza may be placed in sounding audio: never play arbitrarily far into
     /// the skipped passage when no quiet gap can be found.
-    static func cadenzaReleaseEnd(_ passage: CompiledCadenza, timing: PerformanceTiming) -> Double {
-        timing.performanceTime(scoreSeconds: min(passage.returnSeconds, passage.startSeconds + 3))
+    static func cadenzaReleaseEnd(_ passage: CompiledCadenza, timing: PerformanceTiming) -> Double? {
+        // Starting inside the cadenza goes straight from preparation to the wait.
+        guard passage.startQuarter >= timing.startQuarter else { return nil }
+        return timing.performanceTime(scoreSeconds: min(passage.returnSeconds, passage.startSeconds + 3))
     }
     static func load(_ url: URL, requireAccompaniment: Bool = false) throws -> AVAudioPCMBuffer {
         let file = try AVAudioFile(forReading: url)

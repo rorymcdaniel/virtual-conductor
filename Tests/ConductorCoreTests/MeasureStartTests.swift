@@ -267,8 +267,11 @@ final class MeasureStartTests: XCTestCase {
     @MainActor func testStartInsideCadenzaPreparesThenWaitsForItsOriginalReturn() async throws {
         let passage = CadenzaPassage(startMeasure: 1, startBeat: 2, returnMeasure: 3, returnBeat: 1)
         let base = try FollowingFixture.prepared(cadenzas: [passage])
+        base.source.floatChannelData![0].initialize(repeating: 0.25, count: Int(base.source.frameLength))
         let prepared = try PreparedPerformance(midi: base.midi, source: base.source, preparation: 1, passages: [passage], startMeasure: 2)
         XCTAssertEqual(prepared.segments.first?.end, 2.5)
+        let resumed = try prepared.playbackSegment(0, from: 1.5)
+        XCTAssertEqual(resumed.music.frameLength, 8000, "Resuming preparation must stop exactly at the selected cadenza wait.")
         XCTAssertEqual(prepared.segments.last?.position, 4.5)
         let plan = try FollowingPlan(score: FollowingFixture.score(), solo: FollowingFixture.solo,
             waits: [], cadenzas: prepared.passages)
