@@ -82,6 +82,12 @@ public extension MIDIFile {
         (quarter * Double(ppqn)).rounded() / Double(ppqn)
     }
 
+    /// Full bars span an integral number of MIDI ticks. Snapping their shared
+    /// pickup offset once keeps playback, conducting and take labels on the same grid.
+    var playbackBars: WrittenBarMap {
+        WrittenBarMap(meter: barMap.meter, pickupQuarters: onTickGrid(barMap.pickupQuarters), firstMeasure: barMap.firstMeasure)
+    }
+
     /// One-based written eighths in 6/8 and quarters in 4/4. A pickup begins
     /// partway through its nominal bar, even though its first MIDI tick is zero.
     func writtenPosition(atQuarter quarter: Double, includingEnd: Bool = false) -> (measure: Int, beat: Double)? {

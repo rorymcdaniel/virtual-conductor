@@ -33,9 +33,9 @@ public struct AnalysisResult: Equatable, Sendable {
 
 /// Offline interpretation only. None of these operations changes score or playback timing.
 public enum Interpretation {
-    public static func range(startMeasure: Int, startBeat: Int, endMeasure: Int, endBeat: Int, midi: MIDIFile) throws -> PassageRange {
-        guard let start = midi.quarter(atWrittenMeasure: startMeasure, beat: Double(startBeat)),
-              let end = midi.quarter(atWrittenMeasure: endMeasure, beat: Double(endBeat), includingEnd: true),
+    public static func range(startMeasure: Int, startBeat: Double, endMeasure: Int, endBeat: Double, midi: MIDIFile) throws -> PassageRange {
+        guard let start = midi.quarter(atWrittenMeasure: startMeasure, beat: startBeat),
+              let end = midi.quarter(atWrittenMeasure: endMeasure, beat: endBeat, includingEnd: true),
               end > start else { throw MusicalError("Choose written beat boundaries within the score, with the end after the start.") }
         guard end - start <= 32 * midi.barMap.meter.quartersPerBar else { throw MusicalError("Choose a passage of at most 32 measures.") }
         return PassageRange(start: start, end: end)

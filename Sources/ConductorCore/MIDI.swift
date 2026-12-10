@@ -59,7 +59,7 @@ public struct MIDIFile: Codable, Sendable {
     }
 
     public var measureRange: ClosedRange<Int> {
-        barMap.firstMeasure...barMap.measure(atQuarter: endQuarter.nextDown)
+        playbackBars.firstMeasure...playbackBars.measure(atQuarter: endQuarter.nextDown)
     }
     public var measures: Int { measureRange.count }
 

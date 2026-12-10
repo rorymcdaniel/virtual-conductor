@@ -38,8 +38,8 @@ struct SavedTake: Codable, Identifiable, Sendable {
         manualStart.isFinite && manualEnd.isFinite && beats.count <= 1 + 32 * bars.meter.writtenBeatsPerBar && beats.allSatisfy { $0.time.isFinite && $0.quarter.isFinite && $0.quarter >= range.start && $0.quarter <= range.end } &&
         zip(beats, beats.dropFirst()).allSatisfy { $0.quarter < $1.quarter }
     }
-    var title: String {
-        let bars = conducting?.bars ?? .commonTime
+    func title(for midi: MIDIFile) -> String {
+        let bars = midi.usingWrittenBars(conducting?.bars ?? .commonTime).playbackBars
         return "\(created.formatted(date: .abbreviated, time: .standard)) · m. \(bars.measure(atQuarter: range.start))–\(bars.measure(atQuarter: range.end.nextDown))"
     }
 }

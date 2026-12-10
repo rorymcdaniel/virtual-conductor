@@ -21,7 +21,7 @@ struct TempoMapView: View {
         let step = Int(([1.0, 2, 5, 10].first { $0 * scale >= target } ?? 10) * scale)
         let first = midi.measureRange.lowerBound
         let labels = stride(from: first, through: midi.measureRange.upperBound, by: step)
-        return labels.map { midi.barMap.startQuarter(of: $0) }
+        return labels.map { midi.playbackBars.startQuarter(of: $0) }
     }
 
     var body: some View {
@@ -55,7 +55,7 @@ struct TempoMapView: View {
             .chartXScale(domain: 0...midi.endQuarter)
             .chartXAxis { AxisMarks(values: measureTicks) { value in
                 AxisGridLine(); AxisTick()
-                if let m = value.as(Double.self) { AxisValueLabel { Text(String(midi.barMap.measure(atQuarter: m))) } }
+                if let m = value.as(Double.self) { AxisValueLabel { Text(String(midi.playbackBars.measure(atQuarter: m))) } }
             } }
             .chartXAxisLabel("Measure · \(midi.measureRange.lowerBound)–\(midi.measureRange.upperBound)")
             .chartYAxisLabel("Quarter notes per minute")

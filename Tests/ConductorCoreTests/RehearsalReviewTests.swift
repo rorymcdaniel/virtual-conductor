@@ -115,6 +115,48 @@ final class TakeReviewTests: XCTestCase {
         }
     }
 
+    func testFractionalPickupCanStartARecordingAtItsActualOpening() throws {
+        let score = try FollowingFixture.midi(quarters: 66)
+            .usingWrittenBars(WrittenBarMap(meter: .sixEight, pickupQuarters: 2.0 / 7, firstMeasure: 0))
+        let model = RecordingModel(audio: PerformanceAudio(), library: TakeLibrary(root: root()))
+        model.setScore(score, fingerprint: "tuplet")
+        XCTAssertEqual(model.startBeat, 6 + 3.0 / 7, accuracy: 1e-12)
+        XCTAssertEqual(model.passageBeats(in: 0, includingEnd: false), [model.startBeat])
+        XCTAssertEqual(model.passageBeats(in: 1, includingEnd: false), [1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(try Interpretation.range(startMeasure: model.startMeasure, startBeat: model.startBeat,
+                                                 endMeasure: 1, endBeat: 1, midi: score).start, 0)
+    }
+
+    func testRoundedTupletBarlinesAgreeInRehearsalClicksAndReopenedTake() async throws {
+        let directory = root(); defer { try? FileManager.default.removeItem(at: directory) }
+        let score = try FollowingFixture.midi(quarters: 66)
+            .usingWrittenBars(WrittenBarMap(meter: .sixEight, pickupQuarters: 2.0 / 7, firstMeasure: 0))
+        let timing = try PerformanceTiming(midi: score, preparatoryMeasures: 0,
+            patternEdits: .init(openingOverride: .two, changes: [17: .six, 21: .two]))
+        let q17 = 23177.0 / 480, q21 = 28937.0 / 480
+        let library = TakeLibrary(root: directory)
+        let model = RecordingModel(audio: PerformanceAudio(), library: library, copySamples: { _ in [Float](repeating: 0, count: 1300) })
+        model.setScore(score, fingerprint: "tuplet")
+        model.finalizeCapture(CaptureStorage(rate: 100), rate: 100, range: PassageRange(start: q17, end: q21 + 1), timing: timing)
+        while model.busy { await Task.yield() }
+        model.manual()
+        let reopened = RecordingModel(audio: PerformanceAudio(), library: library)
+        reopened.setScore(score, fingerprint: "tuplet")
+        for (measure, q, pattern) in [(17, q17, ConductingPattern.six), (21, q21, .two)] {
+            let time = timing.performanceTime(scoreSeconds: score.seconds(atQuarter: q))
+            XCTAssertEqual(timing.clicks.filter { $0.quarter == q }.map(\.beat), [0])
+            XCTAssertEqual(timing.position(time.nextDown).measure, measure - 1)
+            XCTAssertEqual(timing.position(time.nextDown).f, 1, accuracy: 1e-8)
+            for landing in [timing.position(time), try XCTUnwrap(reopened.reviewPosition(at: q - q17))] {
+                XCTAssertEqual(landing.measure, measure)
+                XCTAssertEqual(landing.pattern, pattern)
+                XCTAssertEqual(landing.beat, 0)
+                XCTAssertEqual(landing.f, 0, accuracy: 1e-8)
+            }
+        }
+        XCTAssertTrue(try XCTUnwrap(reopened.savedTakes.first).title(for: score).contains("m. 17–21"))
+    }
+
     func testFailedSaveKeepsTakeAndCanRetry() async throws {
         let directory = root(); defer { try? FileManager.default.removeItem(at: directory) }
         try Data([1]).write(to: directory)

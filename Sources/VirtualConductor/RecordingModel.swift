@@ -38,6 +38,24 @@ struct RecordedTake: Sendable {
     private(set) var reviewTiming: PerformanceTiming?
     var rehearsalTiming: (() -> PerformanceTiming?)?
     var passageMeter: ScoreMeter { midi?.barMap.meter ?? .fourFour }
+    func passageBeats(in measure: Int, includingEnd: Bool) -> [Double] {
+        guard let midi else { return [] }
+        var choices = (1...passageMeter.writtenBeatsPerBar).map(Double.init).filter {
+            midi.quarter(atWrittenMeasure: measure, beat: $0, includingEnd: includingEnd) != nil
+        }
+        if let opening = midi.writtenPosition(atQuarter: 0), opening.measure == measure, !choices.contains(opening.beat) {
+            choices.insert(opening.beat, at: 0)
+        }
+        if includingEnd, let end = midi.writtenPosition(atQuarter: midi.endQuarter, includingEnd: true),
+           end.measure == measure, !choices.contains(end.beat) { choices.append(end.beat) }
+        return choices
+    }
+
+    func title(for item: SavedTake) -> String {
+        guard let midi else { return item.created.formatted(date: .abbreviated, time: .standard) }
+        return item.title(for: midi)
+    }
+
     private func updateReviewTiming() {
         guard let take, let midi else { reviewTiming = nil; return }
         reviewTiming = try? take.timing(for: midi)
@@ -55,9 +73,9 @@ struct RecordedTake: Sendable {
     private var pendingRecovery: [(SavedTake, RecordedTake)] = []
     @Published private(set) var pendingRecoveryCount = 0
     @Published var startMeasure = 1
-    @Published var startBeat = 1
+    @Published var startBeat = 1.0
     @Published var endMeasure = 5
-    @Published var endBeat = 1
+    @Published var endBeat = 1.0
     @Published var trackIndex = -1
     @Published var tracks: [MIDITrack] = []
     @Published var beats: [BeatTime] = [] { didSet { museScore?.invalidatePreview(); heardPreview = false } }
@@ -98,11 +116,11 @@ struct RecordedTake: Sendable {
         close(); takeGeneration &+= 1; finalizing = false; busy = false
         self.fingerprint = fingerprint; midi = score; tracks = score.tracks; take = nil; takeInfo = nil; selectedTakeID = nil; beats = []; origins = []; approved = false; saveMessage = ""; saveFailed = false
         let opening = score.writtenPosition(atQuarter: 0)
-        startMeasure = score.barMap.firstMeasure; startBeat = Int(ceil(opening?.beat ?? 1))
+        startMeasure = score.barMap.firstMeasure; startBeat = opening?.beat ?? 1
         let defaultBars = min(score.measures, 4)
-        let endQuarter = min(score.endQuarter, score.barMap.startQuarter(of: startMeasure + defaultBars))
+        let endQuarter = min(score.endQuarter, score.playbackBars.startQuarter(of: startMeasure + defaultBars))
         let ending = score.writtenPosition(atQuarter: endQuarter, includingEnd: true)
-        endMeasure = ending?.measure ?? startMeasure; endBeat = Int(floor(ending?.beat ?? 1))
+        endMeasure = ending?.measure ?? startMeasure; endBeat = ending?.beat ?? 1
         let horns = tracks.indices.filter { tracks[$0].name.range(of:"horn|валторн",options:[.regularExpression,.caseInsensitive]) != nil && tracks[$0].notes > 3 && tracks[$0].noteEvents.first?.startQuarter == 0 }
         trackIndex = horns.count == 1 ? horns[0] : -1
         refreshHistory()

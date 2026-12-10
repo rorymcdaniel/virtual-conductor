@@ -29,7 +29,7 @@ struct RecordingView: View {
                     if !model.savedTakes.isEmpty {
                         HStack {
                             Picker("Saved takes for this score", selection: Binding(get: { model.selectedTakeID }, set: { if let id = $0 { model.restoreTake(id) } })) {
-                                ForEach(model.savedTakes) { item in Text(item.title).tag(Optional(item.id)) }
+                                ForEach(model.savedTakes) { item in Text(model.title(for: item)).tag(Optional(item.id)) }
                             }.disabled(locked)
                             Button("Show files", action: model.showSavedTakes)
                         }
@@ -77,9 +77,9 @@ struct RecordingView: View {
         GroupBox {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 14) {
-                    positionFields("From", measure: $model.startMeasure, beat: $model.startBeat)
+                    positionFields("From", measure: $model.startMeasure, beat: $model.startBeat, includingEnd: false)
                     Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                    positionFields("To", measure: $model.endMeasure, beat: $model.endBeat)
+                    positionFields("To", measure: $model.endMeasure, beat: $model.endBeat, includingEnd: true)
                     Spacer(minLength: 0)
                 }.disabled(locked)
                 Text("The end is a beat boundary. Choose up to 32 measures. Changes apply to your next take.")
@@ -88,16 +88,24 @@ struct RecordingView: View {
         } label: { Label("Passage", systemImage: "music.note.list") }
     }
 
-    private func positionFields(_ title: String, measure: Binding<Int>, beat: Binding<Int>) -> some View {
-        HStack(spacing: 7) {
+    private func positionFields(_ title: String, measure: Binding<Int>, beat: Binding<Double>, includingEnd: Bool) -> some View {
+        let choices = model.passageBeats(in: measure.wrappedValue, includingEnd: includingEnd)
+        return HStack(spacing: 7) {
             Text(title).frame(width: 34, alignment: .leading)
             Text("Measure").foregroundStyle(.secondary)
             RecordingNumberField("Measure", value: Double(measure.wrappedValue), integer: true) {
                 measure.wrappedValue = $0.isFinite && $0 >= Double(Int.min) && $0 < Double(Int.max) ? Int($0) : 0
             }.frame(width: 58).textFieldStyle(.roundedBorder)
             Text(model.passageMeter == .sixEight ? "Written eighth" : "Beat").foregroundStyle(.secondary)
-            Picker("Written beat", selection: beat) { ForEach(1...model.passageMeter.writtenBeatsPerBar, id: \.self) { Text("\($0)").tag($0) } }
-                .labelsHidden().frame(width: 60)
+            Picker("Written beat", selection: beat) {
+                ForEach(choices, id: \.self) { value in
+                    Text(value.formatted(.number.precision(.fractionLength(0...7)))).tag(value)
+                }
+            }
+            .labelsHidden().frame(width: choices.contains { $0 != $0.rounded() } ? 120 : 60)
+            .onChange(of: choices) {
+                if let first = choices.first, !choices.contains(beat.wrappedValue) { beat.wrappedValue = first }
+            }
         }.font(.callout)
     }
 

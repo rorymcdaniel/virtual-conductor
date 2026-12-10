@@ -13,7 +13,7 @@ struct ConductingPatternView: View {
         self.model = model
         let timing = model.prepared?.timing
         let quarter = model.tempoEditorQuarter
-        _measure = State(initialValue: timing?.midi.barMap.measure(atQuarter: quarter) ?? 1)
+        _measure = State(initialValue: timing?.midi.playbackBars.measure(atQuarter: quarter) ?? 1)
         _pattern = State(initialValue: timing?.pattern(atQuarter: quarter) ?? .two)
     }
 
