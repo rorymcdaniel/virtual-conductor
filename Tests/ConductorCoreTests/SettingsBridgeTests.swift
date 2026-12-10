@@ -40,6 +40,14 @@ final class SettingsBridgeTests: XCTestCase {
         }
     }
 
+    func testSavedFourFourPedalBoundariesKeepTheirSubtickTiming() throws {
+        let score = try midi()
+        let saved = CadenzaPassage(startMeasure: 1, startBeat: 1.0001, returnMeasure: 1, returnBeat: 4.0002)
+        let passage = try XCTUnwrap(compileCadenzas([saved], midi: score, audioDuration: 10).first)
+        XCTAssertEqual(passage.startQuarter, 0.0001, accuracy: 1e-12)
+        XCTAssertEqual(passage.returnQuarter, 3.0002, accuracy: 1e-12)
+    }
+
     func testSettingsPersistPerExactFingerprintAndEmptySaveRemovesPassages() throws {
         try withStore { store, file in
             XCTAssertEqual(try store.load(fingerprint: fingerprint), [])

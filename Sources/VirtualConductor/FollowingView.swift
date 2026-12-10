@@ -173,8 +173,9 @@ struct FollowingView: View {
     }
 
     private func label(_ quarter: Double) -> String {
-        guard let midi = model.prepared?.midi else { return "—" }
-        return PracticeTempoView.location(quarter, in: midi)
+        guard let position = model.scorePreparation.score?.writtenPosition(atQuarter: quarter) else { return "End of score" }
+        let beat = position.beat.formatted(.number.precision(.fractionLength(0...7)))
+        return "Measure \(position.measure), \(unit.lowercased()) \(beat)"
     }
 
 }

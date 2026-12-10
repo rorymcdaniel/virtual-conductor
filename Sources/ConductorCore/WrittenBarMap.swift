@@ -36,7 +36,7 @@ public struct WrittenBarMap: Codable, Equatable, Sendable {
         return firstFullMeasure + index
     }
 
-    fileprivate func openingPhase(of measure: Int) -> Double {
+    private func openingPhase(of measure: Int) -> Double {
         guard measure == firstMeasure, pickupQuarters > 0 else { return 0 }
         return meter.quartersPerBar - pickupQuarters
     }
@@ -46,6 +46,18 @@ public struct WrittenBarMap: Codable, Equatable, Sendable {
         let offset = (beat - 1) * meter.quartersPerWrittenBeat
         guard offset >= 0, offset < meter.quartersPerBar else { return nil }
         return startQuarter(of: measure) + offset - openingPhase(of: measure)
+    }
+
+    /// Waits and pedal boundaries use continuous score time. Preserve fractional
+    /// settings, allowing the seven-decimal editor representation of a pickup onset.
+    func cueQuarter(measure: Int, beat: Double, endQuarter: Double) -> Double? {
+        guard measure >= firstMeasure, let q = notationQuarter(measure: measure, beat: beat),
+              q >= -1e-7, q < endQuarter else { return nil }
+        return max(0, q)
+    }
+
+    func writtenBeat(offset: Double, measure: Int) -> Double {
+        1 + (offset + openingPhase(of: measure)) / meter.quartersPerWrittenBeat
     }
 
     /// Offset from the nominal downbeat, including the unwritten part of a pickup.
@@ -72,8 +84,8 @@ public extension MIDIFile {
         } else if quarter < onTickGrid(barMap.startQuarter(of: measure)) {
             measure -= 1
         }
-        let offset = quarter - onTickGrid(barMap.startQuarter(of: measure)) + barMap.openingPhase(of: measure)
-        return (measure, 1 + offset / barMap.meter.quartersPerWrittenBeat)
+        let offset = quarter - onTickGrid(barMap.startQuarter(of: measure))
+        return (measure, barMap.writtenBeat(offset: offset, measure: measure))
     }
 
     /// Anchor the editor to the current written beat, including while paused

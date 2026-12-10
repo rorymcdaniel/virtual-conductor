@@ -180,6 +180,26 @@ import ConductorCore
         }
     }
 
+    func testTupletPickupCuesUseTheSameNotationTimeAsTheSoloLine() throws {
+        let xml = """
+            <score-partwise><part id="S"><measure number="0">
+            <attributes><divisions>7</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+            <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration></note></measure>
+            <measure number="1"><note><pitch><step>D</step><octave>4</octave></pitch><duration>21</duration></note></measure>
+            </part></score-partwise>
+            """
+        let score = try MusicXMLScore(data: Data(xml.utf8))
+        let midi = try FollowingFixture.midi().usingWrittenBars(score.barMap)
+        let pedal = CadenzaPassage(startMeasure: 0, startBeat: 6.4285714, returnMeasure: 1, returnBeat: 1)
+        let compiled = try XCTUnwrap(compileCadenzas([pedal], midi: midi, audioDuration: 8).first)
+        let plan = try FollowingPlan(score: score, solo: FollowingFixture.solo,
+                                     waits: [.init(measure: 0, beat: 6.4285714), .init(measure: 1, beat: 1)], cadenzas: [])
+        XCTAssertEqual(plan.waits, [compiled.startQuarter, compiled.returnQuarter])
+        XCTAssertEqual(compiled.returnQuarter, 2.0 / 7)
+        XCTAssertEqual(score.writtenPosition(atQuarter: compiled.returnQuarter)?.beat, 1)
+        XCTAssertNil(score.quarter(atWrittenMeasure: 0, beat: 6))
+    }
+
     func testLocalStraussWrittenEntrancesWhenExportsAreAvailable() throws {
         guard let path = ProcessInfo.processInfo.environment["VC_SIX_EIGHT_EXPORTS"] else {
             throw XCTSkip("Set VC_SIX_EIGHT_EXPORTS to the folder containing the Andante and Rondo exports.")

@@ -21,7 +21,8 @@ public struct CompiledCadenza: Equatable, Sendable {
 
 public func compileCadenzas(_ passages: [CadenzaPassage], midi: MIDIFile, audioDuration: Double) throws -> [CompiledCadenza] {
     func position(_ measure: Int, _ beat: Double, _ label: String) throws -> Double {
-        guard let quarter = midi.quarter(atWrittenMeasure: measure, beat: beat) else {
+        guard midi.measureRange.contains(measure),
+              let quarter = midi.barMap.cueQuarter(measure: measure, beat: beat, endQuarter: midi.endQuarter) else {
             throw MusicalError("\(label): choose a written measure and \(midi.barMap.meter.positionUnit.lowercased()) within the score.")
         }
         return quarter
