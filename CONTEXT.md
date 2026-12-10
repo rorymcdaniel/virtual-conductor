@@ -4,6 +4,9 @@ Virtual Conductor supports playing a solo part with accompaniment.
 
 ## Language
 
+**Solo staff**:
+The staff the performer identifies as their own written part. One performer’s part can include simultaneous notes, such as a violin double stop.
+
 **Wait point**:
 A performer-defined measure and beat at which accompaniment must wait for the
 soloist before continuing. A wait point is a performance instruction, independent
