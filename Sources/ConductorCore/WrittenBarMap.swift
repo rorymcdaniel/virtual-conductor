@@ -52,10 +52,11 @@ public struct WrittenBarMap: Codable, Equatable, Sendable {
 
     /// Waits and pedal boundaries use continuous score time. Preserve fractional
     /// settings, allowing the seven-decimal editor representation of a pickup onset.
-    func cueQuarter(measure: Int, beat: Double, endQuarter: Double) -> Double? {
+    func cueQuarter(measure: Int, beat: Double, endQuarter: Double, includingEnd: Bool = false) -> Double? {
         guard measure >= firstMeasure, let q = notationQuarter(measure: measure, beat: beat),
-              q >= -1e-7, q < endQuarter else { return nil }
-        return max(0, q)
+              q >= -1e-7 else { return nil }
+        if includingEnd && abs(q - endQuarter) <= 1e-7 { return endQuarter }
+        return q < endQuarter ? max(0, q) : nil
     }
 
     func writtenBeat(offset: Double, measure: Int) -> Double {

@@ -49,7 +49,11 @@ public struct LongRestSchedule: Equatable, Sendable {
         }
         var runs: [Run] = []
         var fullRestMeasures: [MusicXMLMeasure] = []
-        for measure in score.measures {
+        for (index, written) in score.measures.enumerated() {
+            // MusicXML accumulates measure lengths. Put barlines on the same
+            // grid as attacks before applying the half-open interval comparisons.
+            let measure = MusicXMLMeasure(number: written.number, startQuarter: beatBoundaryQuarter(written.startQuarter),
+                                          endQuarter: beatBoundaryQuarter(written.endQuarter))
             let sounding = soundingIntervals.contains {
                 $0.startQuarter < measure.endQuarter && measure.startQuarter < $0.endQuarter
             }
@@ -62,10 +66,12 @@ public struct LongRestSchedule: Equatable, Sendable {
                     let entranceQuarter = soundingIntervals
                         .filter { $0.startQuarter >= measure.startQuarter }
                         .map(\.startQuarter).min()!
-                    let beatOffset = (entranceQuarter - measure.startQuarter) / unit
-                    let entrance = Position(measureIndex: score.measures.firstIndex(of: measure)!, measureNumber: measure.number,
+                    let offset = (entranceQuarter - measure.startQuarter) / unit
+                    let onBeat = abs(offset - offset.rounded()) <= 4 * entranceQuarter.ulp / unit
+                    let beatOffset = onBeat ? offset.rounded() : offset
+                    let entrance = Position(measureIndex: index, measureNumber: measure.number,
                                             beat: beatOffset + 1, quarter: entranceQuarter)
-                    let cueQuarter = measure.startQuarter + beatOffset.rounded(.down) * unit
+                    let cueQuarter = onBeat ? entranceQuarter : beatBoundaryQuarter(measure.startQuarter + beatOffset.rounded(.down) * unit)
                     let cue = Position(measureIndex: entrance.measureIndex, measureNumber: measure.number,
                                        beat: beatOffset.rounded(.down) + 1, quarter: cueQuarter)
                     runs.append(Run(fullRestMeasures: fullRestMeasures, startQuarter: fullRestMeasures[0].startQuarter,

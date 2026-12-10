@@ -180,6 +180,29 @@ import ConductorCore
         }
     }
 
+    func testFreePassageCanEndAtTheExclusiveEndOfAFullOrShortenedFinalBar() throws {
+        let sixEight = "<time><beats>6</beats><beat-type>8</beat-type></time>"
+        let fourFour = "<time><beats>4</beats><beat-type>4</beat-type></time>"
+        for (meter, openingDuration, lastDuration, measure, beat, end) in [
+            (sixEight, 2, 4, 2, 5.0, 3.0), (sixEight, 6, 6, 3, 1.0, 6.0), (fourFour, 8, 8, 3, 1.0, 8.0)
+        ] {
+            let xml = """
+                <score-partwise><part id="S"><measure number="1"><attributes><divisions>2</divisions>\(meter)</attributes>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>\(openingDuration)</duration></note></measure>
+                <measure number="2"><note><pitch><step>D</step><octave>4</octave></pitch><duration>\(lastDuration)</duration></note></measure>
+                </part></score-partwise>
+                """
+            let score = try MusicXMLScore(data: Data(xml.utf8))
+            let resolved = try XCTUnwrap(score.quarter(atWrittenMeasure: measure, beat: beat, includingEnd: true))
+            XCTAssertEqual(resolved, end)
+            XCTAssertNil(score.quarter(atWrittenMeasure: measure, beat: beat))
+            XCTAssertNil(score.quarter(atWrittenMeasure: measure, beat: beat + 0.5, includingEnd: true))
+            let plan = try FollowingPlan(score: score, solo: FollowingFixture.solo, waits: [],
+                                         freePassages: [.init(start: 0, end: resolved)], cadenzas: [])
+            XCTAssertEqual(plan.freePassages.first?.end, end)
+        }
+    }
+
     func testTupletPickupCuesUseTheSameNotationTimeAsTheSoloLine() throws {
         let xml = """
             <score-partwise><part id="S"><measure number="0">

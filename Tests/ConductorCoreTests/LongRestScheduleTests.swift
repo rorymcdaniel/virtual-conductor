@@ -10,6 +10,28 @@ final class LongRestScheduleTests: XCTestCase {
         return try Data(contentsOf: url)
     }
 
+    func testTwoSilentMeasuresAfterATupletPickupCueTheCorrectWrittenEighth() throws {
+        for (rests, beat) in [(0, 1), (3, 2)] {
+            let lead = rests == 0 ? "" : "<note><rest/><duration>\(rests)</duration></note>"
+            let xml = """
+                <score-partwise><part id="Solo"><measure number="0">
+                <attributes><divisions>6</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration></note></measure>
+                <measure number="1"><note><rest/><duration>18</duration></note></measure>
+                <measure number="2"><note><rest/><duration>18</duration></note></measure>
+                <measure number="3">\(lead)<note><pitch><step>D</step><octave>4</octave></pitch><duration>\(18 - rests)</duration></note></measure>
+                </part></score-partwise>
+                """
+            let score = try MusicXMLScore(data: Data(xml.utf8))
+            let schedule = try LongRestSchedule(score: score, staffID: solo, threshold: 2)
+            let run = try XCTUnwrap(schedule.runs.first)
+            XCTAssertEqual(run.fullRestMeasures.map(\.number), ["1", "2"])
+            XCTAssertEqual(run.entrance?.beat, Double(beat))
+            XCTAssertEqual(run.cue?.beat, Double(beat))
+            XCTAssertEqual(run.entrance?.quarter, run.cue?.quarter)
+        }
+    }
+
     func testEightFullRestsCueOnContainingBeatAndRetainProgressUntilOffbeatEntrance() throws {
         let score = try MusicXMLScore(data: fixture("long-rest-eight-measures"))
         let schedule = try LongRestSchedule(score: score, staffID: solo, threshold: 8)

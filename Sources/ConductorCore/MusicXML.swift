@@ -75,8 +75,8 @@ public struct MusicXMLScore: Sendable {
     public var endQuarter: Double { measures.last?.endQuarter ?? 0 }
 
     /// Following compares written attacks before MIDI tick quantization.
-    public func quarter(atWrittenMeasure measure: Int, beat: Double) -> Double? {
-        barMap.cueQuarter(measure: measure, beat: beat, endQuarter: endQuarter)
+    public func quarter(atWrittenMeasure measure: Int, beat: Double, includingEnd: Bool = false) -> Double? {
+        barMap.cueQuarter(measure: measure, beat: beat, endQuarter: endQuarter, includingEnd: includingEnd)
     }
 
     public func writtenPosition(atQuarter quarter: Double) -> (measure: Int, beat: Double)? {

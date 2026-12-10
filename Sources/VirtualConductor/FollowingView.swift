@@ -134,7 +134,7 @@ struct FollowingView: View {
             Button("Add free passage") {
                 do {
                     let start = try location(startMeasure, startBeat)
-                    let end = try location(returnMeasure, returnBeat)
+                    let end = try location(returnMeasure, returnBeat, includingEnd: true)
                     var proposed = values
                     proposed.freePassages.append(PassageRange(start: start, end: end))
                     _ = try model.followingPlan(configuration: proposed)
@@ -164,9 +164,9 @@ struct FollowingView: View {
         }
     }
 
-    private func location(_ measure: String, _ beat: String) throws -> Double {
+    private func location(_ measure: String, _ beat: String, includingEnd: Bool = false) throws -> Double {
         guard let m = Int(measure), let b = Double(beat),
-              let quarter = model.scorePreparation.score?.quarter(atWrittenMeasure: m, beat: b) else {
+              let quarter = model.scorePreparation.score?.quarter(atWrittenMeasure: m, beat: b, includingEnd: includingEnd) else {
             throw MusicalError("Choose a written measure and \(unit.lowercased()) within the score.")
         }
         return quarter
