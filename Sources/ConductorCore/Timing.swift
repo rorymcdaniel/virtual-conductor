@@ -77,6 +77,10 @@ public struct PerformanceTiming: Sendable {
         patternChanges.last { $0.quarter <= quarter }?.pattern ?? openingPattern
     }
 
+    public func pattern(atMeasure measure: Int) -> ConductingPattern {
+        pattern(atQuarter: midi.barMap.startQuarter(of: measure))
+    }
+
     /// Freeze the effective opening along with the changes for a recorded take.
     public var patternSnapshot: ConductingPatternEdits {
         guard midi.barMap.meter == .sixEight else { return .init() }

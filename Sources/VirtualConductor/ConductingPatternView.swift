@@ -28,7 +28,7 @@ struct ConductingPatternView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(Array(starts.enumerated()), id: \.element) { index, start in
                             let end = index + 1 < starts.count ? starts[index + 1] - 1 : range.upperBound
-                            let effective = timing.pattern(atQuarter: timing.midi.barMap.startQuarter(of: start))
+                            let effective = timing.pattern(atMeasure: start)
                             HStack {
                                 Button(start == end ? "Measure \(start)" : "Measures \(start)–\(end)") {
                                     measure = start
@@ -84,7 +84,7 @@ struct ConductingPatternView: View {
                     }.keyboardShortcut(.defaultAction)
                 }
                 .onChange(of: measure) {
-                    pattern = timing.pattern(atQuarter: timing.midi.barMap.startQuarter(of: measure))
+                    pattern = timing.pattern(atMeasure: measure)
                 }
             }
             if !error.isEmpty { Text(error).foregroundStyle(.orange) }
@@ -109,7 +109,7 @@ struct ConductingPatternView: View {
                 try await model.savePatternEdits(edits)
                 onSuccess()
                 if let timing = model.prepared?.timing {
-                    pattern = timing.pattern(atQuarter: timing.midi.barMap.startQuarter(of: measure))
+                    pattern = timing.pattern(atMeasure: measure)
                 }
             } catch { self.error = error.localizedDescription }
         }

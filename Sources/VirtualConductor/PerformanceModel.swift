@@ -437,7 +437,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     throw MusicalError("The MIDI differs from the saved version. Choose its original export.")
                 }
                 let store = creating ? settings : version?.cadenzas ?? settings
-                let tempoKey = version?.settingsKey ?? result.fingerprint
+                let settingsKey = version?.settingsKey ?? result.fingerprint
                 var saved: [CadenzaPassage] = []; var warning = ""
                 do {
                     if preservingTake || inherit { saved = passages }
@@ -453,7 +453,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 var edits = PracticeTempo.Edits()
                 do {
                     if inherit { edits = prepared?.practice.edits ?? .init() }
-                    else if importedSolo == nil { edits = try savedTempoEdits(for: creating ? result.fingerprint : tempoKey) }
+                    else if importedSolo == nil { edits = try savedTempoEdits(for: creating ? result.fingerprint : settingsKey) }
                     if importedSolo != nil && inherit {
                         let carried = edits.carried(to: result.midi, boundaries: boundaries)
                         if carried.marks != edits.marks || carried.deleted != edits.deleted {
@@ -475,7 +475,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                         warning += " Conducting pattern edits outside the new score were skipped."
                     }
                 } else if importedSolo == nil {
-                    let key = creating ? result.fingerprint : tempoKey
+                    let key = creating ? result.fingerprint : settingsKey
                     if let data = defaults.data(forKey: "conducting-patterns-" + key) {
                         do {
                             let saved = try JSONDecoder().decode(ConductingPatternEdits.self, from: data)
@@ -519,10 +519,10 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                         warning += " Choose the solo staff for this revision. Your wait points have been retained."
                     }
                     try version.cadenzas.save(saved, fingerprint: result.fingerprint)
-                    defaults.set(try JSONEncoder().encode(edits), forKey: "practice-tempos-" + tempoKey)
+                    defaults.set(try JSONEncoder().encode(edits), forKey: "practice-tempos-" + settingsKey)
                 }
                 if creating || preservingTake {
-                    defaults.set(try JSONEncoder().encode(patterns), forKey: "conducting-patterns-" + tempoKey)
+                    defaults.set(try JSONEncoder().encode(patterns), forKey: "conducting-patterns-" + settingsKey)
                 }
                 var updated = library
                 if creating, let version {
