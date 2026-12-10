@@ -17,11 +17,15 @@ public struct WrittenBarMap: Codable, Equatable, Sendable {
     /// Zero for a full opening bar. A pickup begins at score quarter zero.
     public let pickupQuarters: Double
     public let firstMeasure: Int
+    // MusicXML adds measure lengths sequentially. For a fractional pickup that
+    // can put a later downbeat one ulp away from the uniform MIDI calculation.
+    private let cueMeasureStarts: [Double]?
 
-    init(meter: ScoreMeter, pickupQuarters: Double = 0, firstMeasure: Int = 1) {
+    init(meter: ScoreMeter, pickupQuarters: Double = 0, firstMeasure: Int = 1, cueMeasureStarts: [Double]? = nil) {
         self.meter = meter
         self.pickupQuarters = pickupQuarters
         self.firstMeasure = firstMeasure
+        self.cueMeasureStarts = cueMeasureStarts
     }
 
     private var firstFullMeasure: Int { firstMeasure + (pickupQuarters > 0 ? 1 : 0) }
@@ -44,18 +48,21 @@ public struct WrittenBarMap: Codable, Equatable, Sendable {
     }
 
     /// Unrounded notation time, including the missing opening beats of a pickup.
-    func notationQuarter(measure: Int, beat: Double) -> Double? {
+    func notationQuarter(measure: Int, beat: Double, barStart: Double? = nil) -> Double? {
         let offset = (beat - 1) * meter.quartersPerWrittenBeat
         guard offset >= 0, offset < meter.quartersPerBar else { return nil }
-        return startQuarter(of: measure) + offset - openingPhase(of: measure)
+        return (barStart ?? startQuarter(of: measure)) + offset - openingPhase(of: measure)
     }
 
     /// Waits and pedal boundaries use continuous score time. Preserve fractional
     /// settings, allowing the seven-decimal editor representation of a pickup onset.
     func cueQuarter(measure: Int, beat: Double, endQuarter: Double, includingEnd: Bool = false) -> Double? {
-        guard measure >= firstMeasure, let q = notationQuarter(measure: measure, beat: beat),
-              q >= -1e-7 else { return nil }
+        guard measure >= firstMeasure else { return nil }
+        let index = measure - firstMeasure
+        let anchor = cueMeasureStarts.flatMap { $0.indices.contains(index) ? $0[index] : nil }
+        guard let q = notationQuarter(measure: measure, beat: beat, barStart: anchor), q >= -1e-7 else { return nil }
         if includingEnd && abs(q - endQuarter) <= 1e-7 { return endQuarter }
+        if let cueMeasureStarts, index >= cueMeasureStarts.count { return nil }
         return q < endQuarter ? max(0, q) : nil
     }
 

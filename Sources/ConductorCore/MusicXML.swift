@@ -411,8 +411,10 @@ public struct MusicXMLScore: Sendable {
             }
             firstNumber = number
         } else { firstNumber = 1 }
-        barMap = WrittenBarMap(meter: meter, pickupQuarters: first.endQuarter < meter.quartersPerBar ? first.endQuarter : 0,
-                               firstMeasure: firstNumber)
+        let pickup = first.endQuarter < meter.quartersPerBar ? first.endQuarter : 0
+        let fractionalPickup = pickup.truncatingRemainder(dividingBy: meter.quartersPerWrittenBeat) != 0
+        barMap = WrittenBarMap(meter: meter, pickupQuarters: pickup, firstMeasure: firstNumber,
+                               cueMeasureStarts: fractionalPickup ? parsedMeasures.map(\.startQuarter) : nil)
         openingDirection = conductingDirections.count == 1 ? conductingDirections.first : nil
         openingMetronomePulse = metronomePulses.count == 1 ? metronomePulses.first : nil
         staves = parsedStaves

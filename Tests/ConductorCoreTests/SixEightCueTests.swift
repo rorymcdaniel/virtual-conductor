@@ -203,6 +203,36 @@ import ConductorCore
         }
     }
 
+    func testLaterDownbeatsRoundTripAtParsedMusicXMLBarlinesAfterATupletPickup() throws {
+        let rest = "<note><rest/><duration>9</duration></note>"
+        let note = "<note><pitch><step>D</step><octave>4</octave></pitch><duration>9</duration></note>"
+        let xml = """
+            <score-partwise><part id="S"><measure number="0"><attributes><divisions>3</divisions>
+            <time><beats>6</beats><beat-type>8</beat-type></time></attributes><note><rest/><duration>1</duration></note></measure>
+            <measure number="1">\(rest)</measure><measure number="2">\(rest)</measure>
+            <measure number="3">\(note)</measure><measure number="4">\(rest)</measure></part></score-partwise>
+            """
+        let score = try MusicXMLScore(data: Data(xml.utf8))
+        for (number, bar) in score.measures.enumerated().dropFirst() {
+            let q = try XCTUnwrap(score.quarter(atWrittenMeasure: number, beat: 1))
+            XCTAssertEqual(q, bar.startQuarter)
+            XCTAssertEqual(score.writtenPosition(atQuarter: q)?.measure, number)
+            XCTAssertEqual(score.writtenPosition(atQuarter: q)?.beat, 1)
+        }
+        let begin = try XCTUnwrap(score.quarter(atWrittenMeasure: 3, beat: 1))
+        let entrance = try XCTUnwrap(score.staves.first?.notes.first?.startQuarter)
+        XCTAssertEqual(begin, entrance)
+        let midi = try FollowingFixture.midi().usingWrittenBars(score.barMap)
+        let pedal = CadenzaPassage(startMeasure: 2, startBeat: 1, returnMeasure: 3, returnBeat: 1)
+        let compiled = try XCTUnwrap(compileCadenzas([pedal], midi: midi, audioDuration: 8).first)
+        XCTAssertEqual(compiled.returnQuarter, entrance)
+        let free = PassageRange(start: begin, end: score.measures[3].endQuarter)
+        let plan = try FollowingPlan(score: score, solo: FollowingFixture.solo, waits: [], freePassages: [free], cadenzas: [compiled])
+        XCTAssertEqual(plan.freePassages, [free])
+        XCTAssertEqual(score.quarter(atWrittenMeasure: 5, beat: 1, includingEnd: true), score.endQuarter)
+        XCTAssertNil(score.quarter(atWrittenMeasure: 5, beat: 1))
+    }
+
     func testTupletPickupCuesUseTheSameNotationTimeAsTheSoloLine() throws {
         let xml = """
             <score-partwise><part id="S"><measure number="0">
