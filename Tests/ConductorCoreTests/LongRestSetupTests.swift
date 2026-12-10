@@ -328,6 +328,148 @@ final class LongRestSetupTests: XCTestCase {
         }
     }
 
+    @MainActor func testScoreLibraryRoundTripWithMovedExportsAndLegacyVersions() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let midi = root.appendingPathComponent("score.mid")
+        let wav = root.appendingPathComponent("score.wav")
+        try midiData(attacks: [34.5], end: 36).write(to: midi)
+        try silentWAV(at: wav, seconds: 19)
+        let xml = fixture("long-rest-eight-measures")
+        let versionRoot = root.appendingPathComponent("Versions")
+        func launch() -> PerformanceModel {
+            let model = PerformanceModel(defaults: defaults, takeLibrary: TakeLibrary(root: root.appendingPathComponent("takes")),
+                                         cadenzaSettings: CadenzaSettings(fileURL: root.appendingPathComponent("cadenzas")),
+                                         versionRoot: versionRoot)
+            model.outputMissing = true
+            return model
+        }
+        func finish(_ model: PerformanceModel) async {
+            while model.state == .loading { await Task.yield() }
+        }
+
+        // Seed the previous release's flat list. Filing must reuse its snapshots.
+        let legacy = try RehearsalVersion.snapshot(name: "Orchestra", midi: midi, wav: wav, musicXML: xml, root: versionRoot)
+        let piano = try RehearsalVersion.snapshot(name: "Piano", midi: midi, wav: wav, musicXML: xml, root: versionRoot)
+        try defaults.set(JSONEncoder().encode([legacy, piano]), forKey: "rehearsal-versions")
+        let model = launch()
+        model.startInLibrary()
+        XCTAssertTrue(model.libraryOpen)
+        let first = ScorePiece(composer: "Strauss", title: "Horn Concerto No. 2", movement: "I. Allegro")
+        XCTAssertTrue(model.fileVersions([piano.id, legacy.id], under: first))
+        model.openFromLibrary(piano)
+        await finish(model)
+        XCTAssertEqual(model.activePiece?.id, first.id)
+        XCTAssertFalse(model.libraryOpen)
+        XCTAssertTrue(model.chooseStartMeasure("7"))
+        await finish(model)
+        let second = ScorePiece(composer: "Mozart", title: "Horn Concerto No. 3", movement: "I. Allegro")
+        model.browseLibrary()
+        model.addPiece(second, versionName: "Piano", midi: midi, wav: wav, musicXML: nil, savingCurrent: false)
+        await finish(model)
+        let secondVersion = try XCTUnwrap(model.activeVersion)
+        XCTAssertEqual(model.activePiece?.id, second.id)
+        XCTAssertEqual(model.versions, [secondVersion])
+        XCTAssertNil(model.previousVersion)
+        XCTAssertEqual(model.prepared?.timing.startMeasure, 1)
+        XCTAssertTrue(model.chooseStartMeasure("3"))
+        await finish(model)
+        try FileManager.default.removeItem(at: midi)
+        try FileManager.default.removeItem(at: wav)
+
+        let reopened = launch()
+        reopened.startInLibrary()
+        XCTAssertTrue(reopened.libraryOpen)
+        XCTAssertNil(reopened.prepared)
+        XCTAssertEqual(reopened.lastOpenedVersion, secondVersion)
+        let firstCard = try XCTUnwrap(reopened.library.pieces.first { $0.id == first.id })
+        XCTAssertTrue(firstCard.matches("allegro STRAUSS"))
+        XCTAssertEqual(reopened.library.preferredVersion(in: firstCard), piano)
+        reopened.openFromLibrary(piano)
+        await finish(reopened)
+        XCTAssertEqual(reopened.state, .ready)
+        XCTAssertEqual(reopened.prepared?.timing.startMeasure, 7)
+        XCTAssertEqual(reopened.versions, [legacy, piano])
+        reopened.selectVersion(legacy)
+        await finish(reopened)
+        XCTAssertEqual(reopened.previousVersion, piano)
+        XCTAssertEqual(reopened.prepared?.timing.startMeasure, 1)
+        reopened.selectVersion(piano)
+        await finish(reopened)
+        XCTAssertEqual(reopened.prepared?.timing.startMeasure, 7)
+        reopened.browseLibrary()
+        reopened.openFromLibrary(secondVersion)
+        await finish(reopened)
+        XCTAssertEqual(reopened.prepared?.timing.startMeasure, 3)
+        XCTAssertNil(reopened.previousVersion)
+
+        // A failed repair must keep the source rehearsal and allow a retry.
+        try FileManager.default.moveItem(at: piano.midi, to: midi)
+        try FileManager.default.moveItem(at: piano.wav, to: wav)
+        let original = try Data(contentsOf: midi)
+        try midiData(attacks: [34.5], end: 36, tempo: 499_999).write(to: midi)
+        reopened.browseLibrary()
+        reopened.openFromLibrary(piano, repairFrom: root)
+        await finish(reopened)
+        XCTAssertEqual(reopened.activeVersion, secondVersion)
+        XCTAssertEqual(reopened.state, .ready)
+        XCTAssertTrue(reopened.libraryOpen)
+        XCTAssertEqual(piano.missingExports.count, 2)
+        try original.write(to: midi)
+        reopened.openFromLibrary(piano, repairFrom: root)
+        await finish(reopened)
+        XCTAssertEqual(reopened.activeVersion, piano)
+        XCTAssertEqual(reopened.prepared?.timing.startMeasure, 7)
+        XCTAssertTrue(piano.missingExports.isEmpty)
+    }
+
+    @MainActor func testSavingLooseRehearsalKeepsItsSettingsAndStartMeasure() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let midi = root.appendingPathComponent("solo.mid")
+        let wav = root.appendingPathComponent("solo.wav")
+        try midiData(attacks: [34.5], end: 36).write(to: midi)
+        try silentWAV(at: wav, seconds: 19)
+        let model = PerformanceModel(defaults: defaults, takeLibrary: TakeLibrary(root: root.appendingPathComponent("takes")),
+                                     cadenzaSettings: CadenzaSettings(fileURL: root.appendingPathComponent("settings.json")),
+                                     versionRoot: root.appendingPathComponent("Versions"))
+        model.outputMissing = true
+        let xml = fixture("long-rest-eight-measures")
+        model.load(midi: midi, wav: wav, musicXML: xml)
+        while model.state == .loading { await Task.yield() }
+        model.selectSoloStaff(try XCTUnwrap(model.scorePreparation.staves.first?.id))
+        let solo = model.scorePreparation.selectedStaffID
+        try model.saveTempoMarks([PracticeTempoMark(quarter: 4, bpm: 80)])
+        XCTAssertTrue(model.chooseStartMeasure("4"))
+        while model.state == .loading { await Task.yield() }
+        model.browseLibrary()
+        let piece = ScorePiece(title: "Rehearsal", movement: "First movement")
+        model.addPiece(piece, versionName: "Original", midi: midi, wav: wav, musicXML: xml, savingCurrent: true)
+        while model.state == .loading { await Task.yield() }
+        XCTAssertEqual(model.activePiece?.id, piece.id)
+        XCTAssertEqual(model.prepared?.timing.startMeasure, 4)
+        XCTAssertEqual(model.prepared?.practice.marks.first?.bpm, 80)
+        XCTAssertEqual(model.scorePreparation.selectedStaffID, solo)
+        XCTAssertNotEqual(model.activeVersion?.wav, wav)
+        let original = try XCTUnwrap(model.activeVersion)
+        model.addVersion(name: "Revision", midi: midi, wav: wav, musicXML: xml, inherit: true)
+        while model.state == .loading { await Task.yield() }
+        XCTAssertEqual(model.versions.count, 2)
+        XCTAssertEqual(model.activePiece?.lastVersionID, model.activeVersion?.id)
+        XCTAssertEqual(model.previousVersion, original)
+        model.browseLibrary()
+        try Data("invalid".utf8).write(to: midi)
+        model.addPiece(ScorePiece(title: "Failed import"), versionName: "Original", midi: midi, wav: wav, musicXML: nil, savingCurrent: false)
+        while model.state == .loading { await Task.yield() }
+        XCTAssertTrue(model.libraryOpen)
+        XCTAssertEqual(model.library.pieces.count, 1)
+        XCTAssertEqual(model.library.versions.count, 2)
+        XCTAssertEqual(model.activePiece?.id, piece.id)
+        XCTAssertEqual(model.state, .ready)
+    }
+
     @MainActor func testRevisionsAfterReplacingAllExportsKeepIndependentMusicalSettings() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

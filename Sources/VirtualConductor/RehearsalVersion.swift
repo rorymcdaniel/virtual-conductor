@@ -30,3 +30,29 @@ struct RehearsalVersion: Codable, Identifiable, Equatable {
         }
     }
 }
+
+extension RehearsalVersion {
+    var missingExports: [URL] {
+        [midi, wav, musicXML].compactMap { $0 }.filter { !FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    func repairMissingExports(from folder: URL) throws -> [URL] {
+        let files = FileManager.default
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        var restored: [URL] = []
+        do {
+            for target in missingExports {
+                let source = folder.appendingPathComponent(target.lastPathComponent)
+                guard files.fileExists(atPath: source.path) else {
+                    throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: source.path])
+                }
+                try files.copyItem(at: source, to: target)
+                restored.append(target)
+            }
+            return restored
+        } catch {
+            for file in restored { try? files.removeItem(at: file) }
+            throw error
+        }
+    }
+}

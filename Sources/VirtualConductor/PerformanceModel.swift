@@ -51,7 +51,14 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     }
     @Published private(set) var longRestSetup = LongRestSetup()
     private var rehearsalLocation: RehearsalLocation?
-    @Published private(set) var versions: [RehearsalVersion] = []
+    @Published private(set) var library = ScoreLibrary()
+    @Published var libraryOpen = false
+    @Published var libraryError: String?
+    var activePiece: ScorePiece? { library.piece(for: activeVersion) }
+    var versions: [RehearsalVersion] { library.versions(in: activePiece) }
+    var unfiledVersions: [RehearsalVersion] { library.versions(in: nil) }
+    private static let libraryKey = "score-library-v1"
+    private var libraryReadable = true
     @Published private(set) var activeVersion: RehearsalVersion?
     @Published private(set) var previousVersion: RehearsalVersion?
     private let versionRoot: URL
@@ -77,11 +84,20 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     private var observers: [NSObjectProtocol] = []
     private let settings: CadenzaSettings
     var locked: Bool { [.running,.starting,.loading].contains(state) }
-    var shortcutsBlocked: Bool { utilityOpen || tempoOpen || editorOpen || followingOpen || importOpen || filePanelOpen }
+    var shortcutsBlocked: Bool { libraryOpen || utilityOpen || tempoOpen || editorOpen || followingOpen || importOpen || filePanelOpen }
     init(defaults: UserDefaults = .standard, takeLibrary: TakeLibrary = TakeLibrary(), cadenzaSettings: CadenzaSettings = CadenzaSettings(), versionRoot: URL? = nil) {
         self.defaults = defaults; self.takeLibrary = takeLibrary
         self.versionRoot = versionRoot ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("VirtualConductor/Versions")
-        versions = defaults.data(forKey: "rehearsal-versions").flatMap { try? JSONDecoder().decode([RehearsalVersion].self, from: $0) } ?? []
+        do {
+            if let data = defaults.data(forKey: Self.libraryKey) {
+                library = try JSONDecoder().decode(ScoreLibrary.self, from: data)
+            } else if let data = defaults.data(forKey: "rehearsal-versions") {
+                library = ScoreLibrary(versions: try JSONDecoder().decode([RehearsalVersion].self, from: data))
+            }
+        } catch {
+            libraryReadable = false
+            libraryError = "The saved score catalog could not be read. Your exports are still on disk."
+        }
         settings = cadenzaSettings
         scorePreparation = ScorePreparation(defaults: defaults)
         following = LiveFollowing(defaults: defaults)
@@ -155,11 +171,11 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
 
     func restoreRehearsal(archiveLegacy: Bool = false) {
         guard state == .empty, let location = recentRehearsal else { return }
-        if let version = versions.first(where: { $0.midi == location.midi }) {
+        if let version = library.versions.first(where: { $0.midi == location.midi }) {
             selectVersion(version)
             return
         }
-        if archiveLegacy, versions.isEmpty, location.musicXML != nil {
+        if archiveLegacy, library.versions.isEmpty, location.musicXML != nil {
             load(midi: location.midi, wav: location.wav, musicXML: location.musicXML, scoreIdentity: location.scoreIdentity,
                  newVersionName: location.midi.deletingPathExtension().lastPathComponent, migrating: true)
             return
@@ -175,6 +191,80 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     private func preference<T>(_ setting: String, for version: RehearsalVersion?, fallback: T) -> T {
         guard let version else { return fallback }
         return defaults.object(forKey: version.settingsKey + "-" + setting) as? T ?? fallback
+    }
+
+    var canBrowseLibrary: Bool {
+        !shortcutsBlocked && !recording.recording && state != .starting && state != .loading
+    }
+
+    func browseLibrary() {
+        guard canBrowseLibrary else { return }
+        pause()
+        libraryOpen = true
+    }
+
+    func startInLibrary() {
+        libraryOpen = true
+        // Opening a shelf of saved pieces does not require decoding any WAV.
+        if let recentRehearsal, !library.versions.contains(where: { $0.midi == recentRehearsal.midi }) {
+            restoreRehearsal()
+        }
+    }
+
+    var lastOpenedVersion: RehearsalVersion? {
+        if let activeVersion { return activeVersion }
+        guard let location = recentRehearsal else { return nil }
+        return library.versions.first { $0.midi == location.midi }
+    }
+
+    func savedStart(for version: RehearsalVersion) -> Int {
+        preference("startMeasure", for: version, fallback: 1)
+    }
+
+    private func publish(_ updated: ScoreLibrary) throws {
+        guard libraryReadable else { throw MusicalError("The saved score catalog could not be read.") }
+        defaults.set(try JSONEncoder().encode(updated), forKey: Self.libraryKey)
+        library = updated
+    }
+
+    func editPiece(_ piece: ScorePiece) -> Bool {
+        guard piece.isNamed, let index = library.pieces.firstIndex(where: { $0.id == piece.id }) else { return false }
+        var updated = library
+        updated.pieces[index].title = piece.title
+        updated.pieces[index].composer = piece.composer
+        updated.pieces[index].movement = piece.movement
+        do { try publish(updated); return true }
+        catch { libraryError = error.localizedDescription; return false }
+    }
+
+    func fileVersions(_ ids: Set<UUID>, under piece: ScorePiece) -> Bool {
+        guard state != .loading, piece.isNamed, !ids.isEmpty,
+              ids.isSubset(of: Set(unfiledVersions.map(\.id))) else { return false }
+        var updated = library
+        updated.file(unfiledVersions.map(\.id).filter(ids.contains), under: piece, preferred: lastOpenedVersion?.id)
+        do {
+            try publish(updated)
+            if !versions.contains(where: { $0 == previousVersion }) { previousVersion = nil }
+            return true
+        } catch { libraryError = error.localizedDescription; return false }
+    }
+
+    func openFromLibrary(_ version: RehearsalVersion, repairFrom folder: URL? = nil) {
+        guard !recording.recording, state != .loading, state != .starting else { return }
+        if version == activeVersion, prepared != nil, folder == nil, version.missingExports.isEmpty {
+            reset()
+            libraryError = nil
+            libraryOpen = false
+            return
+        }
+        load(midi: version.midi, wav: version.wav, musicXML: version.musicXML,
+             version: version, fromLibrary: true, repairFolder: folder)
+    }
+
+    func addPiece(_ piece: ScorePiece, versionName: String, midi: URL, wav: URL, musicXML: URL?, savingCurrent: Bool) {
+        guard piece.isNamed, !versionName.isEmpty, state != .loading, !recording.recording else { return }
+        load(midi: midi, wav: wav, musicXML: musicXML, newVersionName: versionName, inherit: savingCurrent,
+             newPiece: piece, fromLibrary: true)
     }
 
     func selectVersion(_ version: RehearsalVersion) {
@@ -238,15 +328,26 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     }
 
     func testOutput() { guard !locked else { return }; do { if !audio.ready { chooseOutput() }; try audio.testTone() } catch { message = error.localizedDescription } }
-    func load(midi: URL, wav: URL, musicXML: URL? = nil, scoreIdentity: URL? = nil, preservingTake: Bool = false, linked: Bool = false, version requestedVersion: RehearsalVersion? = nil, newVersionName: String? = nil, inherit: Bool = false, migrating: Bool = false) {
-        guard recording.preserveCurrentTake() else { message = recording.saveMessage; return }
+    func load(midi: URL, wav: URL, musicXML: URL? = nil, scoreIdentity: URL? = nil,
+              preservingTake: Bool = false, linked: Bool = false, version requestedVersion: RehearsalVersion? = nil,
+              newVersionName: String? = nil, inherit: Bool = false, migrating: Bool = false,
+              newPiece: ScorePiece? = nil, fromLibrary: Bool = false, repairFolder: URL? = nil) {
+        guard recording.preserveCurrentTake() else {
+            message = recording.saveMessage
+            if libraryOpen { libraryError = message }
+            return
+        }
         let initialFollowing = inherit ? scorePreparation.following : nil
         let oldScore = scorePreparation
         let isVersion = requestedVersion != nil || newVersionName != nil
         if isVersion { pause() }
         let oldState = state
-        let start = isVersion ? prepared?.timing.startMeasure ?? 1 : 1
-        let quarter = isVersion && [.paused, .running, .waiting].contains(state) ? prepared.map { $0.practice.quarter(at: elapsed()) } : nil
+        let start: Int
+        if newPiece != nil && !inherit { start = 1 }
+        else if let requestedVersion, fromLibrary || prepared == nil || library.piece(for: requestedVersion) != nil {
+            start = savedStart(for: requestedVersion)
+        } else { start = isVersion ? prepared?.timing.startMeasure ?? 1 : 1 }
+        let quarter = isVersion && !fromLibrary && [.paused, .running, .waiting].contains(state) ? prepared.map { $0.practice.quarter(at: elapsed()) } : nil
         if !isVersion && !preservingTake && !linked { museScore.disconnect() }
         run &+= 1; let token = run
         let scoreToken = scorePreparation.beginLoading()
@@ -255,10 +356,17 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         Task {
             var snapshot: RehearsalVersion?
             var published = false
+            var repaired: [URL] = []
             defer {
+                if !published { for file in repaired { try? FileManager.default.removeItem(at: file) } }
                 if let snapshot, !published { try? FileManager.default.removeItem(at: snapshot.directory) }
             }
             do {
+                if let repairFolder, let requestedVersion {
+                    repaired = try await Task.detached {
+                        try requestedVersion.repairMissingExports(from: repairFolder)
+                    }.value
+                }
                 if let newVersionName {
                     snapshot = try await Task.detached {
                         try RehearsalVersion.snapshot(name: newVersionName, midi: midi, wav: wav, musicXML: musicXML, root: root)
@@ -278,6 +386,10 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 }.value
                 guard token == run else { return }
                 if version != nil, musicXML != nil, let reason = result.score.unavailable { throw MusicalError(reason) }
+                if repairFolder != nil, let version, let expected = defaults.string(forKey: version.settingsKey + "-midiFingerprint"),
+                   expected != result.fingerprint {
+                    throw MusicalError("The MIDI differs from the saved version. Choose its original export.")
+                }
                 let store = creating ? settings : version?.cadenzas ?? settings
                 let tempoKey = version?.settingsKey ?? result.fingerprint
                 var saved: [CadenzaPassage] = []; var warning = ""
@@ -290,7 +402,8 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     _ = try result.midi.applyingTempoMarks(saved.marks, boundaries: boundaries, deleted: saved.deleted)
                     edits = saved
                 } catch { if version != nil { throw error }; warning += " Saved practice tempos could not load." }
-                let prep = preference("preparation", for: version, fallback: preparation)
+                let freshPiece = newPiece != nil && !inherit
+                let prep = preference("preparation", for: version, fallback: freshPiece ? 2 : preparation)
                 let values = saved, tempoEdits = edits
                 let new = try await Task.detached { try PreparedPerformance(midi:result.midi,source:result.source,preparation:prep,passages:values,startMeasure:min(start, result.midi.measures),tempoMarks:tempoEdits.marks,tempoBoundaries:boundaries,deletedTempos:tempoEdits.deleted) }.value
                 guard token == run else { return }
@@ -305,21 +418,34 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     }
                     try version.cadenzas.save(saved, fingerprint: result.fingerprint)
                     defaults.set(try JSONEncoder().encode(edits), forKey: "practice-tempos-" + tempoKey)
-                    let updated = versions + [version]
-                    defaults.set(try JSONEncoder().encode(updated), forKey: "rehearsal-versions")
-                    versions = updated
-                    published = true
                 }
-                if version != activeVersion { previousVersion = activeVersion }
+                var updated = library
+                if creating, let version {
+                    updated.versions.append(version)
+                    if let piece = newPiece ?? activePiece {
+                        updated.file([version.id], under: piece, preferred: version.id)
+                    }
+                } else if let version, let piece = updated.piece(for: version) {
+                    updated.file([], under: piece, preferred: version.id)
+                }
+                if creating || updated.pieces != library.pieces { try publish(updated) }
+                published = true
+                if updated.piece(for: version)?.id != updated.piece(for: activeVersion)?.id {
+                    previousVersion = nil
+                } else if version != activeVersion {
+                    previousVersion = activeVersion
+                }
                 if isVersion { museScore.disconnect() }
                 activeVersion = version
+                remember(new.timing.startMeasure, "startMeasure")
+                remember(result.fingerprint, "midiFingerprint")
                 scorePreparation = candidate
                 if version != nil {
                     preparation = prep
-                    clicks = preference("clicks", for: version, fallback: clicks)
-                    guide = preference("guide", for: version, fallback: guide)
-                    volume = preference("volume", for: version, fallback: volume)
-                    setLongRestThreshold(preference("restThreshold", for: version, fallback: longRestSetup.threshold))
+                    clicks = preference("clicks", for: version, fallback: freshPiece ? false : clicks)
+                    guide = preference("guide", for: version, fallback: freshPiece ? false : guide)
+                    volume = preference("volume", for: version, fallback: freshPiece ? 0.7 : volume)
+                    setLongRestThreshold(preference("restThreshold", for: version, fallback: freshPiece ? 2 : longRestSetup.threshold))
                 }
                 let location = RehearsalLocation(midi: midi.standardizedFileURL, wav: wav.standardizedFileURL,
                                                  musicXML: musicXML?.standardizedFileURL, scoreIdentity: scoreIdentity?.standardizedFileURL,
@@ -354,6 +480,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 message = "\(result.midi.measures) measures · opening ♩ = \(String(format:"%.1f",new.practice.planned.openingBPM)). Ready.\(warning)\(tempoNotice)"
                 if new.duration + 0.1 < new.midi.duration { message += " Audio ends before MIDI; check the matching exports." }
                 importOpen = false
+                if fromLibrary { libraryOpen = false; libraryError = nil }
             } catch {
                 guard token == run else { return }
                 if migrating {
@@ -368,6 +495,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     state = .error
                 }
                 message = "Could not load exports: " + error.localizedDescription
+                if libraryOpen && !importOpen { libraryError = message }
             }
         }
     }
@@ -435,7 +563,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
             do {
                 let new = try await Task.detached { try PreparedPerformance(midi:old.midi,source:old.source,preparation:prep,passages:selected,startMeasure:start,tempoMarks:tempoEdits.marks,tempoBoundaries:boundaries,deletedTempos:tempoEdits.deleted) }.value
                 guard token == run else { return }
-                prepared = new; passages = selected; reset()
+                prepared = new; passages = selected; remember(new.timing.startMeasure, "startMeasure"); reset()
             } catch { guard token == run else { return }; state = .error; message = error.localizedDescription }
         }
     }
