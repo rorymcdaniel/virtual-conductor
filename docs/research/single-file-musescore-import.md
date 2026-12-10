@@ -1,5 +1,15 @@
 # Single-file MuseScore import
 
+## Agreed first release
+
+**Add piece… → choose a saved MuseScore file → choose “I play this part” → prepare the rehearsal.** Direct library import and part selection are one feature. Selecting **Solo Horn** tells Virtual Conductor which part to silence in the performance WAV and which music to retain as the solo reference. The musician can complete the import inside Virtual Conductor using the installed MuseScore renderer.
+
+- Render the accompaniment from a working copy with the selected part muted. Preserve the saved mix of the remaining parts, including other horns.
+- Keep the selected part’s notes and timing in the MIDI and MusicXML used for following and entrance cues. The source score stays available for normal playback and editing.
+- If the selected part cannot be identified for muting or the accompaniment render fails, explain the problem and keep the import out of the library until preparation succeeds.
+
+**Acceptance check.** Import a score with an audible solo horn and a separate orchestral horn part. At an exposed solo entrance, listen for the absence of the recorded solo attack and check that the conductor still expects the live entrance at the written beat. At the orchestral horn’s entrance, confirm that it is audible at its saved level. Reopen the piece from the library and check the same passage.
+
 ## Available today
 
 Virtual Conductor already prepares a rehearsal from one local `.mscz`. From **Score library**, choose **Open conductor** (or **Return to conductor**) → **MuseScore rehearsal…**. On first use, choose **Install / update MuseScore companion**, then reload and enable the Virtual Conductor plugin in MuseScore. Open and save the score in MuseScore with the desired accompaniment mix. Run **Plugins → Virtual Conductor** and leave its connection window open. Back in Virtual Conductor, choose **Choose saved score…**, select the same file, then **Prepare rehearsal**. To keep the prepared files in the library, return to **Score library → Save current rehearsal…**. [Rehearsal guide](../musescore-rehearsal.md) · [Conductor controls](../../Sources/VirtualConductor/MainView.swift) · [Library controls](../../Sources/VirtualConductor/ScoreLibraryView.swift)
@@ -14,17 +24,13 @@ python3 tools/musescore/render.py '/path/to/Piece.mscz' '/path/to/new-export-fol
 
 On December 10, 2026, a synthetic export check on the installed MuseScore Studio 4.7.8 produced all three formats at both 120 and 60 BPM. The exported files passed content checks, the WAVs contained frames, and the source score hashes stayed unchanged. The check exercised the renderer. The companion window, the solo mute and the sound of the owner's orchestra still need a rehearsal trial. [Synthetic export check](../../Scripts/check-musescore-musicxml-export.py)
 
-## Options if we change the app
+## Further options
 
 | Option | What the musician gains | Work and tradeoffs |
 | --- | --- | --- |
-| Import a saved score in **Add piece** | Pick or drop one `.mscz` in the library and play after the first render. The musician can stay in Virtual Conductor while MuseScore renders in the background. | Smallest integrated change. Reuse the existing exporter and library storage. Accept the score in Add piece, Add version and Add revision, then save the new entry once preparation succeeds. MuseScore and the required sounds must be installed. Live editing via **Keep it** still needs a companion connection. |
 | Remember the source for future revisions | Reopen prepared music immediately, then explicitly refresh from the saved score after an edit. Earlier rehearsals can remain available as revisions. | Additional work to retain source identity, handle files being moved, detect changes, and ensure settings tied to particular measures still fit the new music. |
-| Choose the part you play | Select Horn once. The app renders the orchestra without that part while retaining the horn notes for analysis and cues. | Requires separate audio and reference preparation, including resolving multi-staff parts. A tempo-transfer tool in this repository already checks the remaining notes after silencing a part on a copy. Using a native score with its saved mixer choices requires its own verification. |
 | Use a bundled score reader and synthesizer | A machine could import a score without a separate MuseScore installation. | Largest change. Community WebAssembly ports can generate MusicXML, MIDI and WAV, with SF2/SF3 SoundFonts for audio. A compatible MuseScore 4 fork and a bundled sound library would need validation. Playback would have a different sound path from the user's local MuseSounds and VSTs. |
 
-The first three options build on [the existing exporter](../../Sources/VirtualConductor/MuseScoreLink.swift), [the library workflow](../../Sources/VirtualConductor/ScoreLibraryView.swift) and [the tempo-transfer tool](../../Scripts/transfer-performance-tempo.py). For the alternative renderer, see the [webmscore project](https://github.com/LibreScore/webmscore) and [MuseScore 4 port](https://github.com/crespinl/webmscore). MuseScore documents how sounds and effects depend on the installed instruments and plugins. [MuseSounds](https://handbook.musescore.org/sound-and-playback/musesounds) · [VST instruments and mixer settings](https://handbook.musescore.org/sound-and-playback/working-with-vst-and-vsti)
-
-**Recommendation.** Start with direct library import using the installed MuseScore. It removes the plugin and window-management steps for ordinary practice and retains the native rendering path. Automatic solo muting helps when the full score doubles the player. Refreshing from the saved score helps when the orchestration or mix changes frequently. The existing guide still lists actual MuseSounds/VST mix fidelity and solo-mute behavior as needing a check with the owner's music. [Rehearsal validation notes](../musescore-rehearsal.md)
+The agreed import workflow can build on [the existing exporter](../../Sources/VirtualConductor/MuseScoreLink.swift), [the library workflow](../../Sources/VirtualConductor/ScoreLibraryView.swift) and [the tempo-transfer tool](../../Scripts/transfer-performance-tempo.py). For the alternative renderer, see the [webmscore project](https://github.com/LibreScore/webmscore) and [MuseScore 4 port](https://github.com/crespinl/webmscore). MuseScore documents how sounds and effects depend on the installed instruments and plugins. [MuseSounds](https://handbook.musescore.org/sound-and-playback/musesounds) · [VST instruments and mixer settings](https://handbook.musescore.org/sound-and-playback/working-with-vst-and-vsti)
 
 Direct import would inherit the conductor’s current 4/4 requirement. Cues also depend on matching written and played positions, with limits for pickups, repeats and jumps. [MIDI reader](../../Sources/ConductorCore/MIDI.swift) · [Rehearsal guide](../musescore-rehearsal.md)
