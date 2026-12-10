@@ -4,7 +4,7 @@
 
 **Add piece… → choose a saved MuseScore file → choose “I play this part” → prepare the rehearsal.** Direct library import and part selection are one feature. Selecting **Solo Horn** tells Virtual Conductor which part to silence in the performance WAV and which music to retain as the solo reference. The musician can complete the import inside Virtual Conductor using the installed MuseScore renderer.
 
-- The performer chooses a staff dedicated to their part. Trust that selection and mute every note on the staff in the performance WAV. Separating two players who share a staff is outside the scope of this import. Simultaneous notes are valid solo writing and must never trigger a shared-staff check, warning or rejection.
+- The performer chooses one solo part written entirely on one dedicated staff. A solo part spanning multiple staves, such as a piano grand staff, is outside the first release. Accompaniment parts may span multiple staves. Trust that selection and mute every note on the staff in the performance WAV. Separating two players who share a staff is outside the scope of this import. Simultaneous notes are valid solo writing and must never trigger a shared-staff check, warning or rejection.
 - Render the accompaniment from a working copy with the selected part muted. Preserve the saved mix of the remaining parts, including other horns.
 - Keep the selected part’s notes and timing in the MIDI and MusicXML used for following and entrance cues. The source score stays available for normal playback and editing.
 - If the selected part cannot be identified for muting or the accompaniment render fails, explain the problem and keep the import out of the library until preparation succeeds.
