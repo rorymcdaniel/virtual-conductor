@@ -17,10 +17,13 @@ struct FollowingView: View {
     @State private var error = ""
     @State private var inputID: UInt32 = 0
 
+    private var unit: String { model.prepared?.midi.barMap.meter.positionUnit ?? "Quarter" }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Follow the soloist").font(.title2.bold())
             Toggle("Listen and follow during playback", isOn: $values.enabled)
+                .disabled(model.scorePreparation.score == nil && !values.enabled)
             Text("Use headphones, including open-back headphones with modest leakage. The solo instrument should be prominent at the microphone.")
                 .font(.callout).foregroundStyle(.secondary)
             Picker("Solo staff", selection: $values.solo) {
@@ -57,31 +60,31 @@ struct FollowingView: View {
             if editingFree {
                 freeEditor
             } else {
-                Text("Choose a solo note entrance. Its concert pitch comes from MusicXML. Fractional beats are supported, such as 2.5 for an eighth-note entrance.")
+                Text("Choose a solo note entrance. Its concert pitch comes from MusicXML. Use decimals for subdivisions.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Text("Measure")
                     TextField("Measure", value: $measure, format: .number).frame(width: 70)
-                    Text("Beat")
-                    TextField("Beat", value: $beat, format: .number).frame(width: 70)
+                    Text(unit)
+                    TextField(unit, value: $beat, format: .number).frame(width: 70)
                     Button("Add wait") {
                         var proposed = values
                         proposed.waits.append(WaitPoint(measure: measure, beat: beat))
                         do {
                             _ = try model.followingPlan(configuration: proposed)
-                            proposed.waits.sort { $0.quarter < $1.quarter }
+                            proposed.waits.sort { ($0.measure, $0.beat) < ($1.measure, $1.beat) }
                             values = proposed; error = ""
                         } catch { self.error = error.localizedDescription }
-                    }
+                    }.disabled(model.scorePreparation.score == nil)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         if values.waits.isEmpty { Text("No explicit wait points.").foregroundStyle(.secondary) }
                         ForEach(Array(values.waits.enumerated()), id: \.offset) { index, wait in
                             HStack {
-                                Text("Measure \(wait.measure), beat \(wait.beat.formatted())")
+                                Text("Measure \(wait.measure), \(unit.lowercased()) \(wait.beat.formatted())")
                                 if let plan = try? model.followingPlan(configuration: values),
-                                   let note = plan.notes.first(where: { abs($0.startQuarter - wait.quarter) < 1e-7 }) {
+                                   let score = model.scorePreparation.score, let note = wait.entrance(in: plan.notes, score: score) {
                                     Text("· \(pitchName(note.pitch)) concert").foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -124,9 +127,9 @@ struct FollowingView: View {
             Text("Add a free passage to follow a shorter solo or choose different boundaries.")
                 .font(.callout)
             Grid(alignment: .leading) {
-                GridRow { Text(""); Text("Measure"); Text("Beat") }
-                GridRow { Text("Start"); TextField("Start measure", text: $startMeasure); TextField("Start beat", text: $startBeat) }
-                GridRow { Text("Return"); TextField("Return measure", text: $returnMeasure); TextField("Return beat", text: $returnBeat) }
+                GridRow { Text(""); Text("Measure"); Text(unit) }
+                GridRow { Text("Start"); TextField("Start measure", text: $startMeasure); TextField("Start \(unit.lowercased())", text: $startBeat) }
+                GridRow { Text("Return"); TextField("Return measure", text: $returnMeasure); TextField("Return \(unit.lowercased())", text: $returnBeat) }
             }.frame(maxWidth: 320)
             Button("Add free passage") {
                 do {
@@ -139,7 +142,7 @@ struct FollowingView: View {
                     values = proposed
                     error = ""
                 } catch { self.error = error.localizedDescription }
-            }
+            }.disabled(model.scorePreparation.score == nil)
             ScrollView {
                 VStack(alignment: .leading) {
                     let detected = (try? model.followingPlan(configuration: values))?.writtenCadenzas ?? []
@@ -162,14 +165,16 @@ struct FollowingView: View {
     }
 
     private func location(_ measure: String, _ beat: String) throws -> Double {
-        guard let m = Int(measure), m >= 1, let b = Double(beat), b >= 1, b < 5 else {
-            throw MusicalError("Enter a positive measure and a beat from 1 up to, but below, 5.")
+        guard let m = Int(measure), let b = Double(beat),
+              let quarter = model.scorePreparation.score?.quarter(atWrittenMeasure: m, beat: b) else {
+            throw MusicalError("Choose a written measure and \(unit.lowercased()) within the score.")
         }
-        return WaitPoint(measure: m, beat: b).quarter
+        return quarter
     }
 
     private func label(_ quarter: Double) -> String {
-        "Measure \(Int(quarter / 4) + 1), beat \((quarter.truncatingRemainder(dividingBy: 4) + 1).formatted())"
+        guard let midi = model.prepared?.midi else { return "—" }
+        return PracticeTempoView.location(quarter, in: midi)
     }
 
 }

@@ -72,7 +72,8 @@ struct ConductorSurface: NSViewRepresentable {
                     .font: NSFont.systemFont(ofSize: 25, weight: .bold),
                     .foregroundColor: NSColor.black
                 ]).draw(at: CGPoint(x: box.minX + 18, y: box.minY + 8))
-                NSAttributedString(string: "Beat \(beat)", attributes: [
+                let unit = snapshot.timing?.midi.barMap.meter == .sixEight ? "Eighth" : "Beat"
+                NSAttributedString(string: "\(unit) \(beat)", attributes: [
                     .font: NSFont.systemFont(ofSize: 16, weight: .medium),
                     .foregroundColor: NSColor.black
                 ]).draw(at: CGPoint(x: box.minX + 18, y: box.minY + 42))

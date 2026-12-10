@@ -24,7 +24,7 @@ struct PracticeTempoView: View {
         value.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).grouping(.never).precision(.fractionLength(0...precision)))
     }
     static func positionUnit(_ midi: MIDIFile) -> String {
-        midi.barMap.meter == .sixEight ? "Eighth" : "Quarter"
+        midi.barMap.meter.positionUnit
     }
 
     static func location(_ q: Double, in midi: MIDIFile) -> String {

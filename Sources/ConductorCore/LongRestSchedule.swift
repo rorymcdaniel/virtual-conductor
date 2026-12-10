@@ -36,9 +36,15 @@ public struct LongRestSchedule: Equatable, Sendable {
         }
         self.staffID = staffID
         self.threshold = threshold
+        let unit = score.barMap.meter.quartersPerWrittenBeat
+        let pickup = score.barMap.pickupQuarters
+        func beatBoundaryQuarter(_ quarter: Double) -> Double {
+            let beat = pickup + ((quarter - pickup) / unit).rounded() * unit
+            return abs(quarter - beat) < 1e-9 ? beat : quarter
+        }
         let soundingIntervals = staff.soundingIntervals.map {
-            let start = Self.beatBoundaryQuarter($0.startQuarter)
-            let end = Self.beatBoundaryQuarter($0.endQuarter)
+            let start = beatBoundaryQuarter($0.startQuarter)
+            let end = beatBoundaryQuarter($0.endQuarter)
             return start < end ? MusicXMLSoundingInterval(startQuarter: start, endQuarter: end) : $0
         }
         var runs: [Run] = []
@@ -48,17 +54,20 @@ public struct LongRestSchedule: Equatable, Sendable {
                 $0.startQuarter < measure.endQuarter && measure.startQuarter < $0.endQuarter
             }
             if !sounding {
-                fullRestMeasures.append(measure)
+                if abs(measure.endQuarter - measure.startQuarter - score.barMap.meter.quartersPerBar) < 1e-9 {
+                    fullRestMeasures.append(measure)
+                }
             } else {
                 if fullRestMeasures.count >= threshold {
                     let entranceQuarter = soundingIntervals
                         .filter { $0.startQuarter >= measure.startQuarter }
                         .map(\.startQuarter).min()!
+                    let beatOffset = (entranceQuarter - measure.startQuarter) / unit
                     let entrance = Position(measureIndex: score.measures.firstIndex(of: measure)!, measureNumber: measure.number,
-                                            beat: entranceQuarter - measure.startQuarter + 1, quarter: entranceQuarter)
-                    let cueQuarter = measure.startQuarter + (entranceQuarter - measure.startQuarter).rounded(.down)
+                                            beat: beatOffset + 1, quarter: entranceQuarter)
+                    let cueQuarter = measure.startQuarter + beatOffset.rounded(.down) * unit
                     let cue = Position(measureIndex: entrance.measureIndex, measureNumber: measure.number,
-                                       beat: cueQuarter - measure.startQuarter + 1, quarter: cueQuarter)
+                                       beat: beatOffset.rounded(.down) + 1, quarter: cueQuarter)
                     runs.append(Run(fullRestMeasures: fullRestMeasures, startQuarter: fullRestMeasures[0].startQuarter,
                                     endQuarter: entranceQuarter, entrance: entrance, cue: cue))
                 }
@@ -70,11 +79,6 @@ public struct LongRestSchedule: Equatable, Sendable {
                             endQuarter: score.endQuarter, entrance: nil, cue: nil))
         }
         self.runs = runs
-    }
-
-    private static func beatBoundaryQuarter(_ quarter: Double) -> Double {
-        let beat = quarter.rounded()
-        return abs(quarter - beat) < 1e-9 ? beat : quarter
     }
 
     public func progress(atQuarter quarter: Double) -> Progress? {

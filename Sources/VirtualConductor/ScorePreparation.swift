@@ -183,8 +183,9 @@ struct ScorePreparation {
 
     mutating func saveFollowing(_ draft: FollowingConfiguration) throws {
         guard var context = accepted else { throw MusicalError("Load matching exports before saving following settings.") }
-        guard draft.reportMeasures.allSatisfy({ $0 >= 1 && $0 <= context.source.midi.measures }) else {
-            throw MusicalError("Choose report measures between 1 and \(context.source.midi.measures).")
+        let range = context.source.midi.measureRange
+        guard draft.reportMeasures.allSatisfy(range.contains) else {
+            throw MusicalError("Choose report measures between \(range.lowerBound) and \(range.upperBound).")
         }
         var values = draft
         values.solo = context.source.importedSolo ?? validStaff(draft.solo)

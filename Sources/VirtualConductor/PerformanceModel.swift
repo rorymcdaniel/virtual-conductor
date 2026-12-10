@@ -499,11 +499,12 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     if let importedSolo {
                         seed = initialFollowing ?? FollowingConfiguration()
                         seed.solo = importedSolo.reference
-                        seed.reportMeasures = seed.reportMeasures.filter { $0 <= result.midi.measures }
+                        seed.reportMeasures = seed.reportMeasures.filter(result.midi.measureRange.contains)
                         seed.freePassages.removeAll { $0.end > (candidate.score?.endQuarter ?? result.midi.endQuarter) }
                         let staff = candidate.staves.first { $0.id == importedSolo.reference }
                         seed.waits.removeAll { wait in
-                            wait.quarter >= result.midi.endQuarter || staff.map { !wait.hasEntrance(in: $0.notes) } == true
+                            if let score = candidate.score, let staff { return wait.entrance(in: staff.notes, score: score) == nil }
+                            return result.midi.quarter(atWrittenMeasure: wait.measure, beat: wait.beat) == nil
                         }
                         if let initialFollowing, seed.waits.count != initialFollowing.waits.count {
                             warning += " Wait points without a corresponding solo entrance were skipped."
@@ -518,7 +519,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     if seed.solo != nil, candidate.selectedStaffID == nil {
                         warning += " Choose the solo staff for this revision. Your wait points have been retained."
                     }
-                    try version.cadenzas.save(saved, fingerprint: result.fingerprint)
+                    try version.cadenzas.save(saved, fingerprint: result.fingerprint, meter: result.midi.barMap.meter)
                     defaults.set(try JSONEncoder().encode(edits), forKey: "practice-tempos-" + settingsKey)
                 }
                 if creating || preservingTake {
@@ -566,7 +567,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     defaults.set(data, forKey: Self.recentRehearsalKey)
                 }
                 if preservingTake, warning.isEmpty, !saved.isEmpty, result.fingerprint != fingerprint {
-                    do { try settings.save(saved, fingerprint: result.fingerprint) }
+                    do { try settings.save(saved, fingerprint: result.fingerprint, meter: result.midi.barMap.meter) }
                     catch { warning = " Kept cadenza settings could not be saved: \(error.localizedDescription)" }
                 }
                 following.clearLastFollowedTempo(); prepared = new; fingerprint = result.fingerprint; passages = saved; midiURL = midi; wavURL = wav
@@ -882,7 +883,8 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         return try compileCadenzas(values,midi:prepared.midi,audioDuration:prepared.duration)
     }
     func commitPassages(_ values: [CadenzaPassage]) throws {
-        try passageStore.save(values,fingerprint:fingerprint); editorOpen = false; rebuild(passages:values)
+        guard let prepared else { throw MusicalError("Load the rehearsal before saving pedal passages.") }
+        try passageStore.save(values, fingerprint: fingerprint, meter: prepared.midi.barMap.meter); editorOpen = false; rebuild(passages:values)
     }
     func importSettings() {
         guard let prepared else { return }

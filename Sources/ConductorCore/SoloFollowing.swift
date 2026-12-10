@@ -5,9 +5,9 @@ public struct WaitPoint: Codable, Equatable, Sendable {
     public var measure: Int
     public var beat: Double
     public init(measure: Int, beat: Double) { self.measure = measure; self.beat = beat }
-    public var quarter: Double { (Double(measure) - 1) * 4 + beat - 1 }
-    public func hasEntrance(in notes: [MIDINote]) -> Bool {
-        notes.contains { abs($0.startQuarter - quarter) < 1e-7 }
+    public func entrance(in notes: [MIDINote], score: MusicXMLScore) -> MIDINote? {
+        guard let quarter = score.quarter(atWrittenMeasure: measure, beat: beat) else { return nil }
+        return notes.first { abs($0.startQuarter - quarter) < 1e-7 }
     }
 }
 
@@ -32,13 +32,13 @@ public struct FollowingPlan: Sendable {
         for i in notes.indices.dropFirst() where notes[i].startQuarter < notes[i-1].endQuarter - 1e-7 {
             throw MusicalError("This staff contains overlapping notes. Live following currently tracks one solo pitch at a time.")
         }
-        for wait in waits {
-            guard wait.measure >= 1, wait.beat.isFinite, wait.beat >= 1, wait.beat < 5,
-                  wait.hasEntrance(in: notes) else {
-                throw MusicalError("Each wait point must be at a solo note attack in MusicXML (measure and beat, including fractional beats). A rest or tied continuation cannot cue an entrance.")
+        let entrances = try waits.map { wait in
+            guard let note = wait.entrance(in: staff.notes, score: score) else {
+                throw MusicalError("Each wait point must be at a solo note attack in MusicXML. A rest or tied continuation cannot cue an entrance.")
             }
+            return note.startQuarter
         }
-        self.waits = Array(Set(waits.map(\.quarter))).sorted()
+        self.waits = Array(Set(entrances)).sorted()
         end = score.endQuarter
         var gaps = requested.sorted { $0.start < $1.start }
         let accompaniment = score.staves.filter { $0.id != solo }.flatMap(\.soundingIntervals)
@@ -56,7 +56,7 @@ public struct FollowingPlan: Sendable {
                 throw MusicalError("Choose a solo passage where the orchestra rests. The return may be its next entrance.")
             }
         }
-        let inferred = followWrittenCadenzas ? Self.writtenRanges(notes: notes, accompaniment: accompaniment, marks: score.cadenzaDirectionQuarters) : []
+        let inferred = followWrittenCadenzas ? Self.writtenRanges(notes: notes, accompaniment: accompaniment, marks: score.cadenzaDirectionQuarters, bars: score.barMap) : []
         func overlaps(_ pedal: CompiledCadenza, _ range: PassageRange) -> Bool {
             pedal.startQuarter < range.end && pedal.returnQuarter > range.start
         }
@@ -88,7 +88,7 @@ public struct FollowingPlan: Sendable {
     /// Infer an unlabelled cadenza from a sustained orchestral rest containing
     /// a written phrase. A later sounding interval supplies the exact re-entry.
     private static func writtenRanges(notes: [MIDINote], accompaniment: [MusicXMLSoundingInterval],
-                                      marks: Set<Double>) -> [PassageRange] {
+                                      marks: Set<Double>, bars: WrittenBarMap) -> [PassageRange] {
         var ranges: [PassageRange] = []
         var release = 0.0
         var firstNote = notes.startIndex
@@ -97,8 +97,9 @@ public struct FollowingPlan: Sendable {
             let gap = entrance.startQuarter - release
             guard gap > 1e-7 else { continue }
             let mark = marks.filter { $0 >= release - 1e-7 && $0 < entrance.startQuarter - 1e-7 }.min()
-            let firstBarline = ceil((release - 1e-7) / 4) * 4
-            if mark != nil || entrance.startQuarter >= firstBarline + 8 - 1e-7 {
+            let bar = bars.meter.quartersPerBar
+            let firstBarline = bars.pickupQuarters + ceil((release - bars.pickupQuarters - 1e-7) / bar) * bar
+            if mark != nil || entrance.startQuarter >= firstBarline + 2 * bar - 1e-7 {
                 let start = max(mark ?? release, release)
                 while firstNote < notes.count && notes[firstNote].startQuarter < start - 1e-7 { firstNote += 1 }
                 let confirmingNote = mark == nil ? firstNote + 2 : firstNote

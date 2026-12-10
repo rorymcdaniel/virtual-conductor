@@ -453,10 +453,12 @@ private struct CadenzaEditorView: View {
     @State private var checking = false
     @State private var validationTask: Task<Void, Never>?
 
+    private var unit: String { model.prepared?.midi.barMap.meter.positionUnit ?? "Quarter" }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Pedal passages").font(.title2.weight(.semibold))
-            Text("For an improvised cadenza, enter the start and return here. In Live following, choose Use pedal passages. Press Right Arrow at the orchestral entrance. Fractional beats are supported, such as 1.5.")
+            Text("For an improvised cadenza, enter the start and return here. In Live following, choose Use pedal passages. Press Right Arrow at the orchestral entrance. Use decimals for subdivisions.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -465,12 +467,12 @@ private struct CadenzaEditorView: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Start").font(.caption).foregroundStyle(.secondary)
-                                HStack { field("Measure", text: $row.startMeasure); field("Beat", text: $row.startBeat) }
+                                HStack { field("Measure", text: $row.startMeasure); field(unit, text: $row.startBeat) }
                             }
                             Image(systemName: "arrow.right").foregroundStyle(.secondary).padding(.top, 18)
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Return").font(.caption).foregroundStyle(.secondary)
-                                HStack { field("Measure", text: $row.returnMeasure); field("Beat", text: $row.returnBeat) }
+                                HStack { field("Measure", text: $row.returnMeasure); field(unit, text: $row.returnBeat) }
                             }
                             Spacer()
                             Button(role: .destructive) { draft.removeAll { $0.id == row.id } } label: { Image(systemName: "trash") }
@@ -511,7 +513,7 @@ private struct CadenzaEditorView: View {
                     let alert = NSAlert()
                     alert.alertStyle = .warning
                     alert.messageText = "Are you sure?"
-                    let ranges = sounding.map { "Measure \($0.passage.startMeasure), beat \($0.passage.startBeat) → measure \($0.passage.returnMeasure), beat \($0.passage.returnBeat)" }.joined(separator: "\n")
+                    let ranges = sounding.map { "Measure \($0.passage.startMeasure), \(unit.lowercased()) \($0.passage.startBeat) → measure \($0.passage.returnMeasure), \(unit.lowercased()) \($0.passage.returnBeat)" }.joined(separator: "\n")
                     alert.informativeText = "Orchestral accompaniment is detected in the measures designated as the cadenza.\n\n\(ranges)\n\nThe initial release can ring for up to three seconds, ending at the first quiet gap. Later audio is skipped. Quiet noise or reverberation may also trigger this sound-level check. Cancel to revise the boundaries, or save anyway."
                     alert.addButton(withTitle: "Cancel")
                     alert.addButton(withTitle: "Save anyway")

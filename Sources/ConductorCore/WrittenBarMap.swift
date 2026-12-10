@@ -3,6 +3,7 @@ import Foundation
 public enum ScoreMeter: String, Codable, Sendable {
     case fourFour, sixEight
 
+    public var positionUnit: String { self == .sixEight ? "Eighth" : "Quarter" }
     public var quartersPerBar: Double { self == .sixEight ? 3 : 4 }
     public var quartersPerWrittenBeat: Double { self == .sixEight ? 0.5 : 1 }
 }
@@ -35,6 +36,18 @@ public struct WrittenBarMap: Codable, Equatable, Sendable {
         return firstFullMeasure + index
     }
 
+    fileprivate func openingPhase(of measure: Int) -> Double {
+        guard measure == firstMeasure, pickupQuarters > 0 else { return 0 }
+        return meter.quartersPerBar - pickupQuarters
+    }
+
+    /// Unrounded notation time, including the missing opening beats of a pickup.
+    func notationQuarter(measure: Int, beat: Double) -> Double? {
+        let offset = (beat - 1) * meter.quartersPerWrittenBeat
+        guard offset >= 0, offset < meter.quartersPerBar else { return nil }
+        return startQuarter(of: measure) + offset - openingPhase(of: measure)
+    }
+
     /// Offset from the nominal downbeat, including the unwritten part of a pickup.
     public func phase(atQuarter quarter: Double) -> Double {
         let offset = quarter - pickupQuarters
@@ -45,11 +58,6 @@ public struct WrittenBarMap: Codable, Equatable, Sendable {
 public extension MIDIFile {
     private func onTickGrid(_ quarter: Double) -> Double {
         (quarter * Double(ppqn)).rounded() / Double(ppqn)
-    }
-
-    private func openingPhase(of measure: Int) -> Double {
-        guard measure == barMap.firstMeasure, barMap.pickupQuarters > 0 else { return 0 }
-        return barMap.meter.quartersPerBar - barMap.pickupQuarters
     }
 
     /// One-based written eighths in 6/8 and quarters in 4/4. A pickup begins
@@ -64,7 +72,7 @@ public extension MIDIFile {
         } else if quarter < onTickGrid(barMap.startQuarter(of: measure)) {
             measure -= 1
         }
-        let offset = quarter - onTickGrid(barMap.startQuarter(of: measure)) + openingPhase(of: measure)
+        let offset = quarter - onTickGrid(barMap.startQuarter(of: measure)) + barMap.openingPhase(of: measure)
         return (measure, 1 + offset / barMap.meter.quartersPerWrittenBeat)
     }
 
@@ -81,11 +89,9 @@ public extension MIDIFile {
     /// Snap an editable written position to the MIDI grid inside the same bar.
     func quarter(atWrittenMeasure measure: Int, beat: Double) -> Double? {
         guard measureRange.contains(measure), beat.isFinite else { return nil }
-        let meter = barMap.meter
-        let offset = (beat - 1) * meter.quartersPerWrittenBeat
+        guard let notation = barMap.notationQuarter(measure: measure, beat: beat) else { return nil }
         let start = barMap.startQuarter(of: measure)
-        guard offset >= 0, offset < meter.quartersPerBar else { return nil }
-        let q = onTickGrid(start + offset - openingPhase(of: measure))
+        let q = onTickGrid(notation)
         guard q >= onTickGrid(start), q < onTickGrid(barMap.startQuarter(of: measure + 1)),
               q < endQuarter else { return nil }
         return q

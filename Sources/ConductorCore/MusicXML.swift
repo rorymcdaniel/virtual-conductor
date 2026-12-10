@@ -74,6 +74,14 @@ public struct MusicXMLScore: Sendable {
     public let measures: [MusicXMLMeasure]
     public var endQuarter: Double { measures.last?.endQuarter ?? 0 }
 
+    /// Following compares written attacks before MIDI tick quantization.
+    public func quarter(atWrittenMeasure measure: Int, beat: Double) -> Double? {
+        guard measure >= barMap.firstMeasure, measure - barMap.firstMeasure < measures.count,
+              let quarter = barMap.notationQuarter(measure: measure, beat: beat) else { return nil }
+        let bar = measures[measure - barMap.firstMeasure]
+        return quarter >= bar.startQuarter - 1e-9 && quarter < bar.endQuarter ? max(bar.startQuarter, quarter) : nil
+    }
+
     private var downbeatAttacks = Set<Double>()
 
     public init(data: Data) throws {

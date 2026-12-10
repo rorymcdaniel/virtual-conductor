@@ -6,6 +6,7 @@ import ConductorCore
 final class CadenzaSettings {
     private struct Store: Codable {
         var schemaVersion = 1
+        var sixEightFingerprints: Set<String>?
         var passagesByFingerprint: [String: [CadenzaPassage]] = [:]
     }
     private struct Bridge: Codable {
@@ -27,11 +28,14 @@ final class CadenzaSettings {
         return try lock.withLock { try readStore().passagesByFingerprint[fingerprint] ?? [] }
     }
 
-    func save(_ passages: [CadenzaPassage], fingerprint: String) throws {
+    func save(_ passages: [CadenzaPassage], fingerprint: String, meter: ScoreMeter = .fourFour) throws {
         try Self.validateFingerprint(fingerprint)
-        try Self.validatePassages(passages)
+        try Self.validatePassages(passages, meter: meter)
         try lock.withLock {
             var store = try readStore()
+            var sixEight = store.sixEightFingerprints ?? []
+            if meter == .sixEight { sixEight.insert(fingerprint) } else { sixEight.remove(fingerprint) }
+            store.sixEightFingerprints = sixEight.isEmpty ? nil : sixEight
             store.passagesByFingerprint[fingerprint] = passages
             let directory = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -53,13 +57,13 @@ final class CadenzaSettings {
         guard document.midiSHA256 == fingerprint else { throw MusicalError("These cadenza settings belong to a different MIDI export.") }
         let compiled = try compileCadenzas(document.passages, midi: midi, audioDuration: audioDuration)
         let passages = compiled.map(\.passage)
-        try save(passages, fingerprint: fingerprint)
+        try save(passages, fingerprint: fingerprint, meter: midi.barMap.meter)
         return passages
     }
 
-    func exportBridge(_ passages: [CadenzaPassage], fingerprint: String) throws -> Data {
+    func exportBridge(_ passages: [CadenzaPassage], fingerprint: String, meter: ScoreMeter = .fourFour) throws -> Data {
         try Self.validateFingerprint(fingerprint)
-        try Self.validatePassages(passages)
+        try Self.validatePassages(passages, meter: meter)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(Bridge(schemaVersion: 1, midiSHA256: fingerprint, passages: passages))
@@ -73,7 +77,8 @@ final class CadenzaSettings {
         guard store.schemaVersion == 1 else { throw MusicalError("Saved cadenza settings use an unsupported schema version.") }
         for (fingerprint, passages) in store.passagesByFingerprint {
             try Self.validateFingerprint(fingerprint)
-            try Self.validatePassages(passages)
+            let meter: ScoreMeter = store.sixEightFingerprints?.contains(fingerprint) == true ? .sixEight : .fourFour
+            try Self.validatePassages(passages, meter: meter)
         }
         return store
     }
@@ -84,22 +89,25 @@ final class CadenzaSettings {
         }
     }
 
-    private static func validatePassages(_ passages: [CadenzaPassage]) throws {
-        var ranges: [(Double, Double)] = []
-        for (index, passage) in passages.enumerated() {
-            guard passage.startMeasure >= 1, passage.returnMeasure >= 1,
-                  passage.startBeat.isFinite, passage.startBeat >= 1, passage.startBeat < 5,
-                  passage.returnBeat.isFinite, passage.returnBeat >= 1, passage.returnBeat < 5 else {
-                throw MusicalError("Passage \(index + 1): choose a whole measure number and a beat from 1 up to (but not including) 5; decimals mark subdivisions.")
+    private static func validatePassages(_ passages: [CadenzaPassage], meter: ScoreMeter) throws {
+        let firstMeasure = meter == .sixEight ? 0 : 1
+        let limit = 1 + meter.quartersPerBar / meter.quartersPerWrittenBeat
+        let ordered = passages.sorted { ($0.startMeasure, $0.startBeat) < ($1.startMeasure, $1.startBeat) }
+        for (index, passage) in ordered.enumerated() {
+            guard passage.startMeasure >= firstMeasure, passage.returnMeasure >= firstMeasure,
+                  (1..<limit).contains(passage.startBeat), (1..<limit).contains(passage.returnBeat) else {
+                throw MusicalError("Passage \(index + 1): choose valid written measures and \(meter.positionUnit.lowercased()) positions.")
             }
-            let start = (Double(passage.startMeasure) - 1) * 4 + Double(passage.startBeat) - 1
-            let end = (Double(passage.returnMeasure) - 1) * 4 + Double(passage.returnBeat) - 1
-            guard end > start else { throw MusicalError("Passage \(index + 1): return must be after the start.") }
-            ranges.append((start, end))
-        }
-        ranges.sort { $0.0 < $1.0 }
-        for index in ranges.indices.dropFirst() {
-            guard ranges[index].0 > ranges[index - 1].1 else { throw MusicalError("Cadenza passages cannot overlap or share a return/start beat.") }
+            let start = (passage.startMeasure, passage.startBeat)
+            guard start < (passage.returnMeasure, passage.returnBeat) else {
+                throw MusicalError("Passage \(index + 1): return must be after the start.")
+            }
+            if index > 0 {
+                let previous = ordered[index - 1]
+                guard start > (previous.returnMeasure, previous.returnBeat) else {
+                    throw MusicalError("Cadenza passages cannot overlap or share a return/start beat.")
+                }
+            }
         }
     }
 }

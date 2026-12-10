@@ -375,7 +375,8 @@ extension InputCapture: FollowingInput {}
                     // treating silence in a recognized phrase as a deliberate pause.
                     let next = min(followingNote?.startQuarter ?? range.end, range.end)
                     let rest = max(0, planned.seconds(atQuarter: next) - planned.seconds(atQuarter: note.endQuarter))
-                    let beat = planned.seconds(atQuarter: next + 1) - planned.seconds(atQuarter: next)
+                    let pulse = prepared.timing.pattern(atQuarter: next).quartersPerPulse
+                    let beat = planned.seconds(atQuarter: next + pulse) - planned.seconds(atQuarter: next)
                     let paused = tracker.releasedAt.map { now - $0 > rest + beat } ?? false
                     status = lastPitch == nil && paused ? .waiting : .following
                 }
@@ -546,13 +547,15 @@ extension InputCapture: FollowingInput {}
 
     private func followReturnPulse(at index: Int, quarter: Double, prepared: PreparedPerformance) {
         guard let candidate = waitReturn, let cue = candidate.cueTime else { return }
-        let beats = quarter - candidate.quarter
-        guard beats > 0, beats <= 4, prepared.manualTempo == nil,
+        let elapsedQuarters = quarter - candidate.quarter
+        let bar = prepared.midi.barMap.meter.quartersPerBar
+        guard elapsedQuarters > 0, elapsedQuarters <= bar, prepared.manualTempo == nil,
               !prepared.practice.isFixed(atQuarter: quarter), !tracker.hasReliableTempo else {
             waitReturn = nil; return
         }
         waitReturn?.lastIndex = index
-        guard let previous = candidate.lastIndex, index > previous, beats >= 1 else { return }
+        guard let previous = candidate.lastIndex, index > previous,
+              elapsedQuarters >= prepared.timing.pattern(atQuarter: candidate.quarter).quartersPerPulse else { return }
         let planned = prepared.practice.planned
         let duration = planned.seconds(atQuarter: quarter) - planned.seconds(atQuarter: candidate.quarter)
         let elapsed = tracker.lastAttack - cue
