@@ -69,6 +69,7 @@ struct MainView: View {
                 MuseScoreImportView(model: model, source: importSource, previous: exportAction == .revision ? model.activeVersion : nil)
             } else { ImportExportsView(action: exportAction, model: model) }
         }
+        .sheet(isPresented: $model.patternOpen) { ConductingPatternView(model: model) }
         .sheet(isPresented: $model.tempoOpen) { PracticeTempoView(model: model) }
         .sheet(isPresented: $model.editorOpen) { CadenzaEditorView(model: model) }
         .sheet(isPresented: $model.followingOpen) { FollowingView(model: model) }
@@ -93,12 +94,16 @@ struct MainView: View {
     private var conductor: some View {
         VStack(spacing: 0) {
             if !model.clean { header }
-            if model.state == .ready, let midi = model.prepared?.midi, midi.barMap.meter == .sixEight {
-                let number = midi.openingConductingPattern.pulseCount
-                Text(midi.usesDefaultConductingPattern
-                     ? "This piece will be conducted in 2, the 6/8 default."
-                     : "This piece will be conducted in \(number).")
-                    .font(.callout).padding(.horizontal).padding(.vertical, 4)
+            if model.state == .ready, let timing = model.prepared?.timing, timing.midi.barMap.meter == .sixEight {
+                let number = timing.pattern(atQuarter: 0).pulseCount
+                Button { model.patternOpen = true } label: {
+                    let link = Text("Edit conducting pattern").underline()
+                    Text("This piece will be conducted in \(number). You can change the pattern at the beginning of any measure in \(link).")
+                }
+                .buttonStyle(.plain).font(.callout).padding(.horizontal).padding(.vertical, 4)
+                if timing.midi.usesDefaultConductingPattern && timing.patternEdits.openingOverride == nil {
+                    Text("In 2 is the 6/8 default when the opening tempo is missing.").font(.caption)
+                }
             }
             if let limitation = model.importLimitations, model.state != .running {
                 Text("Play-along ready. " + limitation)
@@ -218,9 +223,12 @@ struct MainView: View {
             .help("Prepare a fresh start at this measure")
     }
 
-    private var tempoButton: some View {
+    @ViewBuilder private var tempoButton: some View {
         Button("Set tempo…") { model.tempoOpen = true }.disabled(!editable)
             .help("Set quarter-note tempo at a written position")
+        if model.prepared?.midi.barMap.meter == .sixEight {
+            Button("Edit conducting pattern…") { model.patternOpen = true }.disabled(!editable)
+        }
     }
 
     private var controls: some View {

@@ -37,6 +37,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     @Published var guide = false { didSet { remember(guide, "guide") } }
     @Published var utilityOpen = false
     @Published var editorOpen = false
+    @Published var patternOpen = false
     @Published var tempoOpen = false
     @Published var followingOpen = false
     @Published var importOpen = false
@@ -86,7 +87,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     private var observers: [NSObjectProtocol] = []
     private let settings: CadenzaSettings
     var locked: Bool { [.running,.starting,.loading].contains(state) }
-    var shortcutsBlocked: Bool { libraryOpen || utilityOpen || tempoOpen || editorOpen || followingOpen || importOpen || filePanelOpen }
+    var shortcutsBlocked: Bool { libraryOpen || utilityOpen || patternOpen || tempoOpen || editorOpen || followingOpen || importOpen || filePanelOpen }
     init(defaults: UserDefaults = .standard, takeLibrary: TakeLibrary = TakeLibrary(), cadenzaSettings: CadenzaSettings = CadenzaSettings(), versionRoot: URL? = nil) {
         self.defaults = defaults; self.takeLibrary = takeLibrary
         self.versionRoot = versionRoot ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("VirtualConductor/Versions")
@@ -332,10 +333,8 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                           duration + 0.1 >= old.midi.duration else {
                         throw MusicalError("Choose a WAV of the same duration as this version that covers the MIDI timeline.")
                     }
-                    return try PreparedPerformance(midi: old.midi, source: source, preparation: prep,
-                        passages: currentPassages, startMeasure: old.timing.startMeasure,
-                        tempoMarks: old.practice.marks, tempoBoundaries: old.practice.boundaries,
-                        deletedTempos: old.practice.deleted)
+                    return try old.rebuilding(preparation: prep, passages: currentPassages,
+                                              startMeasure: old.timing.startMeasure, source: source)
                 }.value
                 guard run == token else { return }
                 _ = try FileManager.default.replaceItemAt(version.wav, withItemAt: staged)
@@ -468,12 +467,29 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     edits = .init()
                     warning += " Using score tempos because the practice tempos do not fit this export."
                 }
+                var patternEdits = ConductingPatternEdits()
+                if inherit || preservingTake {
+                    let previous = prepared?.timing.patternEdits ?? .init()
+                    patternEdits = previous.carried(to: result.midi)
+                    if previous != patternEdits {
+                        warning += " Conducting pattern edits outside the new score were skipped."
+                    }
+                } else if importedSolo == nil {
+                    let key = creating ? result.fingerprint : tempoKey
+                    if let data = defaults.data(forKey: "conducting-patterns-" + key) {
+                        do {
+                            let saved = try JSONDecoder().decode(ConductingPatternEdits.self, from: data)
+                            patternEdits = saved.carried(to: result.midi)
+                            if saved != patternEdits { warning += " Some saved conducting patterns no longer fit this score." }
+                        } catch { warning += " Saved conducting patterns could not be read." }
+                    }
+                }
                 let freshPiece = (newPiece != nil || importedSolo != nil) && !inherit
                 let prep = preference("preparation", for: version, fallback: freshPiece ? 2 : preparation)
-                let values = saved, tempoEdits = edits
+                let values = saved, tempoEdits = edits, patterns = patternEdits
                 let range = result.midi.measureRange
                 let selected = min(max(start ?? range.lowerBound, range.lowerBound), range.upperBound)
-                let new = try await Task.detached { try PreparedPerformance(midi:result.midi,source:result.source,preparation:prep,passages:values,startMeasure:selected,tempoMarks:tempoEdits.marks,tempoBoundaries:boundaries,deletedTempos:tempoEdits.deleted) }.value
+                let new = try await Task.detached { try PreparedPerformance(midi:result.midi,source:result.source,preparation:prep,passages:values,startMeasure:selected,tempoMarks:tempoEdits.marks,tempoBoundaries:boundaries,deletedTempos:tempoEdits.deleted,patternEdits:patterns) }.value
                 guard token == run else { return }
                 var candidate = scorePreparation
                 candidate.finishLoading(result.score, generation: scoreToken)
@@ -504,6 +520,9 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     }
                     try version.cadenzas.save(saved, fingerprint: result.fingerprint)
                     defaults.set(try JSONEncoder().encode(edits), forKey: "practice-tempos-" + tempoKey)
+                }
+                if creating || preservingTake {
+                    defaults.set(try JSONEncoder().encode(patterns), forKey: "conducting-patterns-" + tempoKey)
                 }
                 var updated = library
                 if creating, let version {
@@ -620,6 +639,38 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         return try PracticeTempo.Edits(marks: decoder.decode([PracticeTempoMark].self, from: data))
     }
 
+    func savePatternEdits(_ edits: ConductingPatternEdits) async throws {
+        guard !locked, let old = prepared, old.midi.barMap.meter == .sixEight, !fingerprint.isEmpty else {
+            throw MusicalError("Pause a 6/8 rehearsal before editing the conducting pattern.")
+        }
+        let priorState = state, prep = preparation, values = passages
+        let data = try JSONEncoder().encode(edits)
+        run &+= 1
+        let token = run
+        audio.stop()
+        state = .loading
+        defer { if run == token { state = priorState } }
+        let updated = try await Task.detached(priority: .userInitiated) {
+            try old.rebuilding(preparation: prep, passages: values, startMeasure: old.timing.startMeasure, patternEdits: edits)
+        }.value
+        guard run == token else { throw MusicalError("The rehearsal changed while saving the pattern.") }
+        defaults.set(data, forKey: "conducting-patterns-" + (activeVersion?.settingsKey ?? fingerprint))
+        // A different preparatory lift can change transport time. Keep the paused
+        // frame at the same WAV sample, or the same fraction of the silent lift.
+        func transportTime(_ time: Double) -> Double {
+            if time < old.timing.leadSeconds {
+                return time / old.timing.leadSeconds * updated.timing.leadSeconds
+            }
+            return updated.timing.performanceTime(scoreSeconds: old.timing.scoreTime(performanceSeconds: time))
+        }
+        position = transportTime(position)
+        segmentStart = transportTime(segmentStart)
+        segmentEnd = updated.segments[passageIndex].end
+        updated.manualTempo = old.manualTempo
+        prepared = updated
+        message = "Conducting pattern saved."
+    }
+
     func saveTempoMarks(_ marks: [PracticeTempoMark]) throws {
         try saveTempoEdits(.init(marks: marks, deleted: prepared?.practice.deleted ?? []))
     }
@@ -652,10 +703,9 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         guard let old = prepared else { return }
         let selected = values ?? passages, prep = preparation, start = startMeasure ?? old.timing.startMeasure
         run &+= 1; let token = run; following.stop(); audio.stop(); state = .loading
-        let tempoEdits = old.practice.edits, boundaries = old.practice.boundaries
         Task {
             do {
-                let new = try await Task.detached { try PreparedPerformance(midi:old.midi,source:old.source,preparation:prep,passages:selected,startMeasure:start,tempoMarks:tempoEdits.marks,tempoBoundaries:boundaries,deletedTempos:tempoEdits.deleted) }.value
+                let new = try await Task.detached { try old.rebuilding(preparation: prep, passages: selected, startMeasure: start) }.value
                 guard token == run else { return }
                 prepared = new; passages = selected; updateImportAvailability(); remember(new.timing.startMeasure, "startMeasure"); reset()
             } catch { guard token == run else { return }; state = .error; message = error.localizedDescription }

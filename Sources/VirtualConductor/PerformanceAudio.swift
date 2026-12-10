@@ -36,6 +36,13 @@ final class PreparedPerformance {
             return try Self.makeSegment(source: source, timing: timing, position: bounds.0, end: bounds.1, ringOutUntil: release)
         }
     }
+    func rebuilding(preparation: Int, passages: [CadenzaPassage], startMeasure: Int,
+                    source replacement: AVAudioPCMBuffer? = nil, patternEdits: ConductingPatternEdits? = nil) throws -> PreparedPerformance {
+        try PreparedPerformance(midi: midi, source: replacement ?? source, preparation: preparation, passages: passages,
+                                startMeasure: startMeasure, tempoMarks: practice.marks, tempoBoundaries: practice.boundaries,
+                                deletedTempos: practice.deleted, patternEdits: patternEdits ?? timing.patternEdits)
+    }
+
     func playbackRate(at position: Double, followingRate: Double = 1) -> Double {
         let fixed = practice.isFixed(atQuarter: practice.quarter(at: position))
         return PerformanceAudio.supportedRate(practice.sourceRate(at: position) * (fixed ? 1 : manualTempo?.rate ?? followingRate))

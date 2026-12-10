@@ -3,16 +3,18 @@ import ConductorCore
 @testable import VirtualConductor
 
 final class ConductingPatternTests: XCTestCase {
-    // Two bars of 6/8, with one written attack on each barline.
-    private func midi(tempo: Int?) throws -> MIDIFile {
+    private func midi(tempo: Int?) throws -> MIDIFile { try MIDIFile(data: midiData(tempo: tempo)) }
+
+    // One written attack on each barline.
+    private func midiData(tempo: Int?, bars: Int = 2) -> Data {
         var track: [UInt8] = [0, 0xff, 0x58, 4, 6, 3, 36, 8]
         if let tempo {
             track += [0, 0xff, 0x51, 3, UInt8(tempo >> 16), UInt8(truncatingIfNeeded: tempo >> 8), UInt8(truncatingIfNeeded: tempo)]
         }
-        for _ in 0..<2 { track += [0, 0x90, 60, 90, 0x8b, 0x20, 0x80, 60, 0] }
+        for _ in 0..<bars { track += [0, 0x90, 60, 90, 0x8b, 0x20, 0x80, 60, 0] }
         track += [0, 0xff, 0x2f, 0]
         let header = Array("MThd".utf8) + [0,0,0,6,0,0,0,1,1,0xe0] as [UInt8]
-        return try MIDIFile(data: Data(header + Array("MTrk".utf8) + [0,0,0,UInt8(track.count)] + track))
+        return Data(header + Array("MTrk".utf8) + [0,0,UInt8(track.count >> 8),UInt8(truncatingIfNeeded: track.count)] + track)
     }
 
     func testOpeningMIDITempoChoosesRehearsalPulse() throws {
@@ -103,6 +105,45 @@ final class ConductingPatternTests: XCTestCase {
             XCTAssertEqual(timing.clicks.filter { $0.quarter == quarter }.map(\.beat), [0])
             XCTAssertEqual(timing.clicks.filter { (quarter..<(quarter + 3)).contains($0.quarter) }.count, new.pulseCount)
         }
+    }
+
+    @MainActor func testSavedPatternReopensAndCompatibleChangesCarryToIndependentRevisions() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = UUID().uuidString, defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let midi = root.appendingPathComponent("piece.mid"), wav = root.appendingPathComponent("piece.wav")
+        try midiData(tempo: 1_500_000, bars: 22).write(to: midi)
+        try Interpretation.encodeWAV(samples: Array(repeating: 0, count: 8000), sampleRate: 8000).write(to: wav)
+        func session() -> PerformanceModel {
+            let model = PerformanceModel(defaults: defaults, versionRoot: root.appendingPathComponent("Versions"))
+            model.outputMissing = true
+            return model
+        }
+        let model = session()
+        await model.load(midi: midi, wav: wav)?.value
+        let edits = ConductingPatternEdits(openingOverride: .two, changes: [17: .six, 21: .two])
+        try await model.savePatternEdits(edits)
+        XCTAssertTrue(model.chooseStartMeasure("17"))
+        while model.state == .loading { await Task.yield() }
+        XCTAssertEqual(model.prepared?.timing.patternEdits, edits)
+        await model.load(midi: midi, wav: wav, newVersionName: "Original", inherit: true)?.value
+        let original = try XCTUnwrap(model.activeVersion)
+        let reopened = session()
+        reopened.restoreRehearsal()
+        while reopened.state == .loading { await Task.yield() }
+        XCTAssertEqual(reopened.prepared?.timing.startMeasure, 17)
+        XCTAssertEqual(reopened.prepared?.timing.patternEdits, edits)
+        let shortened = root.appendingPathComponent("shorter.mid")
+        try midiData(tempo: 1_500_000, bars: 19).write(to: shortened)
+        await reopened.load(midi: shortened, wav: wav, newVersionName: "Revision", inherit: true)?.value
+        XCTAssertEqual(reopened.prepared?.timing.patternEdits, .init(openingOverride: .two, changes: [17: .six]))
+        try await reopened.savePatternEdits(.init())
+        XCTAssertEqual(reopened.prepared?.timing.pattern(atQuarter: 0), .six)
+        reopened.selectVersion(original)
+        while reopened.state == .loading { await Task.yield() }
+        XCTAssertEqual(reopened.prepared?.timing.patternEdits, edits)
     }
 
     func testPlayerSeesAnItalianSixAndAnOutwardTwoWithTheSameDownbeat() {
