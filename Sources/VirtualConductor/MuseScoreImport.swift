@@ -49,6 +49,25 @@ struct ImportedSolo: Codable, Hashable, Identifiable {
     var reference: MusicXMLStaffID { MusicXMLStaffID(partID: referenceID, staffNumber: 1) }
 }
 
+enum ScoreImportDestination {
+    case piece(ScorePiece)
+    case revision(of: RehearsalVersion, samePart: Bool)
+}
+
+extension ImportedSolo {
+    /// Staff EIDs survive renaming and reordering in Studio. A different EID
+    /// may be a replacement player, even when the two labels are identical.
+    static func previous(in parts: [Self], saved: Self?, uniquePreviousName: String?) -> Self? {
+        let matches: [Self]
+        if let id = saved?.staffEID, !id.isEmpty {
+            matches = parts.filter { $0.staffEID == id }
+        } else if let name = uniquePreviousName {
+            matches = parts.filter { $0.name == name && (saved == nil || $0.instrument == saved?.instrument) }
+        } else { return nil }
+        return matches.count == 1 ? matches.first : nil
+    }
+}
+
 /// One immutable input snapshot owns the roster and all three exports until
 /// the library copies them into a published revision.
 final class MuseScoreImport {

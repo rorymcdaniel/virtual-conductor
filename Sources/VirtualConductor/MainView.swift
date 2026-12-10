@@ -65,8 +65,8 @@ struct MainView: View {
             }
         }
         .sheet(isPresented: $model.importOpen) {
-            if exportAction == .piece, let importSource {
-                MuseScoreImportView(model: model, source: importSource)
+            if (exportAction == .piece || exportAction == .revision), let importSource {
+                MuseScoreImportView(model: model, source: importSource, previous: exportAction == .revision ? model.activeVersion : nil)
             } else { ImportExportsView(action: exportAction, model: model) }
         }
         .sheet(isPresented: $model.tempoOpen) { PracticeTempoView(model: model) }
@@ -166,7 +166,11 @@ struct MainView: View {
                     panel.prompt = "Replace WAV"
                     if panel.runModal() == .OK, let url = panel.url { model.replaceWAV(with: url) }
                 }.disabled(model.activeVersion == nil || !editable || model.recording.recording)
-                ForEach([ExportAction.add, .revision, .duplicate], id: \.self) { action in
+                Button("Add revision…") {
+                    model.pause()
+                    chooseScore(for: .revision)
+                }.disabled(model.activeVersion == nil || model.recording.recording)
+                ForEach([ExportAction.add, .duplicate], id: \.self) { action in
                     Button(action.rawValue + "…") {
                         model.pause()
                         exportAction = action

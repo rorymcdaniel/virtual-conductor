@@ -18,6 +18,19 @@ import ConductorCore
         return sqrt(sum / Double(count * Int(buffer.format.channelCount)))
     }
 
+    func testPartMatchingRequiresAnUnambiguousIdentity() {
+        func horn(_ number: Int, _ eid: String?) -> ImportedSolo {
+            ImportedSolo(name: "Horn", number: number, staff: number, referenceID: "P" + String(number),
+                         staffEID: eid, instrument: "horn")
+        }
+        let original = horn(1, "original")
+        let reordered = horn(2, "original")
+        XCTAssertEqual(ImportedSolo.previous(in: [horn(1, "another"), reordered], saved: original,
+                                             uniquePreviousName: nil), reordered)
+        XCTAssertNil(ImportedSolo.previous(in: [horn(1, nil), horn(2, nil)], saved: nil, uniquePreviousName: "Horn"))
+        XCTAssertNil(ImportedSolo.previous(in: [horn(1, "replacement")], saved: original, uniquePreviousName: "Horn"))
+    }
+
     func testRealScoreLibraryImportAndReopen() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["VC_MUSESCORE_IMPORT_CHECK"] == "1",
                           "Opt-in local MuseScore render and playback")
@@ -47,7 +60,7 @@ import ConductorCore
         model.startInLibrary()
         model.importOpen = true
         let horn = draft.parts[0]
-        try await model.importScore(draft, solo: horn, piece: draft.piece, name: "Horn 1")
+        try await model.importScore(draft, solo: horn, destination: .piece(draft.piece), name: "Horn 1")
         let version = try XCTUnwrap(model.activeVersion)
         XCTAssertFalse(model.libraryOpen)
         XCTAssertEqual(model.scorePreparation.selectedStaffID, horn.reference)
@@ -74,8 +87,45 @@ import ConductorCore
         XCTAssertEqual(level(try XCTUnwrap(reopened.prepared).source, at: 0), 0, accuracy: 0.00001)
         await play(reopened)
 
+        let passage = CadenzaPassage(startMeasure: 2, startBeat: 1, returnMeasure: 3, returnBeat: 1)
+        try model.commitPassages([passage])
+        while model.state == .loading { await Task.yield() }
+        try model.saveFollowing(config, tolerance: 10)
+        try model.saveTempoMarks([PracticeTempoMark(quarter: 0, bpm: 90)])
+        let edited = root.appendingPathComponent("Edited.mscz")
+        let editMix = """
+        import json, sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], 'w') as dst:
+            for entry in src.infolist():
+                data = src.read(entry)
+                if entry.filename == 'audiosettings.json':
+                    audio = json.loads(data)
+                    next(t for t in audio['tracks'] if t['partId'] == '2')['out']['volumeDb'] -= 12
+                    data = json.dumps(audio).encode()
+                dst.writestr(entry, data)
+        """
+        try await ScoreProcess.run(URL(fileURLWithPath: "/usr/bin/python3"), ["-c", editMix, source.path, edited.path],
+                                   log: root.appendingPathComponent("edit.log"))
+        let revision = try await MuseScoreImport.open(edited)
+        let matched = try XCTUnwrap(model.previousSolo(in: revision))
+        XCTAssertEqual(matched.staffEID, horn.staffEID)
+        XCTAssertEqual(level(try XCTUnwrap(model.prepared).source, at: 4.5), orchestra, accuracy: orchestra * 0.05)
+        try await model.importScore(revision, solo: matched, destination: .revision(of: version, samePart: true), name: "Quieter orchestra")
+        let quieter = try XCTUnwrap(model.activeVersion)
+        XCTAssertNotEqual(quieter.id, version.id)
+        XCTAssertEqual(model.activePiece?.id, draft.piece.id)
+        XCTAssertEqual(model.scorePreparation.following.waits, config.waits)
+        XCTAssertEqual(model.passages, [passage])
+        XCTAssertEqual(model.prepared?.practice.planned.openingBPM, 90)
+        let quieterLevel = level(try XCTUnwrap(model.prepared).source, at: 4.5)
+        XCTAssertEqual(quieterLevel / orchestra, pow(10, -12.0 / 20), accuracy: 0.03)
+        model.selectVersion(version)
+        while model.state == .loading { await Task.yield() }
+        XCTAssertEqual(level(try XCTUnwrap(model.prepared).source, at: 4.5), orchestra, accuracy: orchestra * 0.05)
+        XCTAssertEqual(model.scorePreparation.following.waits, config.waits)
+
         let violin = draft.parts[2]
-        try await model.importScore(draft, solo: violin, piece: ScorePiece(title: "Violin rehearsal"), name: "Violin")
+        try await model.importScore(draft, solo: violin, destination: .piece(ScorePiece(title: "Violin rehearsal")), name: "Violin")
         let backing = try XCTUnwrap(model.prepared)
         XCTAssertGreaterThan(level(full, at: 8.5), 0.001)
         XCTAssertLessThan(level(backing.source, at: 8.5), 0.0001)

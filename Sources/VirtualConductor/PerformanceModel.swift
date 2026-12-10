@@ -269,18 +269,40 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
              newPiece: piece, fromLibrary: true)
     }
 
-    func importScore(_ draft: MuseScoreImport, solo: ImportedSolo, piece: ScorePiece, name: String) async throws {
-        guard !locked, !recording.recording, piece.isNamed, !name.isEmpty else {
-            throw MusicalError("Pause playback and enter a piece and revision name before preparing.")
+    func previousSolo(in draft: MuseScoreImport) -> ImportedSolo? {
+        let staves = scorePreparation.staves
+        let name = staves.first { $0.id == scorePreparation.selectedStaffID }?.displayName
+        let unique = staves.filter { $0.displayName == name }.count == 1 ? name : nil
+        return ImportedSolo.previous(in: draft.parts, saved: activeVersion?.importedSolo, uniquePreviousName: unique)
+    }
+
+    func importScore(_ draft: MuseScoreImport, solo: ImportedSolo, destination: ScoreImportDestination, name: String) async throws {
+        guard !locked, !recording.recording, !name.isEmpty else {
+            throw MusicalError("Pause playback and enter a revision name before preparing.")
         }
+        let piece: ScorePiece?
+        let inherit: Bool
+        switch destination {
+        case .piece(let newPiece):
+            guard newPiece.isNamed else { throw MusicalError("Enter the work title.") }
+            piece = newPiece
+            inherit = false
+        case .revision(let previous, let samePart):
+            guard activeVersion == previous else { throw MusicalError("Open the preceding revision first.") }
+            guard !versions.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
+                throw MusicalError("Choose a different revision name.")
+            }
+            piece = nil
+            inherit = samePart
+        }
+        let previousID = activeVersion?.id
         try await draft.render(solo)
         try Task.checkCancellation()
+        guard previousID == activeVersion?.id else { throw MusicalError("The active rehearsal changed during preparation.") }
         await load(midi: draft.files.midi, wav: draft.files.wav, musicXML: draft.files.musicXML,
-                   newVersionName: name, newPiece: piece, fromLibrary: true, importedSolo: solo)?.value
+                   newVersionName: name, inherit: inherit, newPiece: piece, fromLibrary: true, importedSolo: solo)?.value
         withExtendedLifetime(draft) {}
-        guard !importOpen, activeVersion?.importedSolo == solo, activePiece?.id == piece.id else {
-            throw MusicalError(message)
-        }
+        guard activeVersion?.id != previousID, activeVersion?.importedSolo == solo else { throw MusicalError(message) }
     }
 
     func selectVersion(_ version: RehearsalVersion) {
@@ -360,7 +382,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         if isVersion { pause() }
         let oldState = state
         let start: Int
-        if newPiece != nil && !inherit { start = 1 }
+        if (newPiece != nil || importedSolo != nil) && !inherit { start = 1 }
         else if let requestedVersion, fromLibrary || prepared == nil || library.piece(for: requestedVersion) != nil {
             start = savedStart(for: requestedVersion)
         } else { start = isVersion ? prepared?.timing.startMeasure ?? 1 : 1 }
@@ -405,8 +427,8 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 }.value
                 guard token == run else { return }
                 if version != nil, version?.importedSolo == nil, musicXML != nil, let reason = result.score.unavailable { throw MusicalError(reason) }
+                let duration = Double(result.source.frameLength) / result.source.format.sampleRate
                 if version?.importedSolo != nil {
-                    let duration = Double(result.source.frameLength) / result.source.format.sampleRate
                     guard duration + 0.1 >= result.midi.duration else {
                         throw MusicalError("The accompaniment ends before the MIDI timeline. Prepare the score again.")
                     }
@@ -421,7 +443,11 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 do {
                     if preservingTake || inherit { saved = passages }
                     else if importedSolo == nil { saved = try store.load(fingerprint: result.fingerprint) }
-                    _ = try compileCadenzas(saved, midi: result.midi, audioDuration: Double(result.source.frameLength) / result.source.format.sampleRate)
+                    if importedSolo != nil && inherit {
+                        saved = saved.filter { (try? compileCadenzas([$0], midi: result.midi, audioDuration: duration)) != nil }
+                        if saved.count != passages.count { warning += " Pedal passages outside the edited score were skipped." }
+                    }
+                    _ = try compileCadenzas(saved, midi: result.midi, audioDuration: duration)
                 }
                 catch { if version != nil { throw error }; warning = " Saved settings could not load: \(error.localizedDescription)"; saved = [] }
                 let boundaries = result.midi.practiceTempoBoundaries(score: result.score.score)
@@ -429,9 +455,17 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 do {
                     if inherit { edits = prepared?.practice.edits ?? .init() }
                     else if importedSolo == nil { edits = try savedTempoEdits(for: creating ? result.fingerprint : tempoKey) }
+                    if importedSolo != nil && inherit {
+                        edits.marks.removeAll { $0.quarter >= result.midi.endQuarter }
+                        edits.deleted.formIntersection(boundaries.union(result.midi.segments.map(\.quarter)))
+                    }
                     _ = try result.midi.applyingTempoMarks(edits.marks, boundaries: boundaries, deleted: edits.deleted)
-                } catch { if version != nil { throw error }; edits = .init(); warning += " Saved practice tempos could not load." }
-                let freshPiece = newPiece != nil && !inherit
+                } catch {
+                    if version != nil && importedSolo == nil { throw error }
+                    edits = .init()
+                    warning += " Using score tempos because the practice tempos do not fit this export."
+                }
+                let freshPiece = (newPiece != nil || importedSolo != nil) && !inherit
                 let prep = preference("preparation", for: version, fallback: freshPiece ? 2 : preparation)
                 let values = saved, tempoEdits = edits
                 let new = try await Task.detached { try PreparedPerformance(midi:result.midi,source:result.source,preparation:prep,passages:values,startMeasure:min(start, result.midi.measures),tempoMarks:tempoEdits.marks,tempoBoundaries:boundaries,deletedTempos:tempoEdits.deleted) }.value
@@ -444,6 +478,16 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     if let importedSolo {
                         seed = initialFollowing ?? FollowingConfiguration()
                         seed.solo = importedSolo.reference
+                        seed.reportMeasures = seed.reportMeasures.filter { $0 <= result.midi.measures }
+                        seed.freePassages.removeAll { $0.end > (candidate.score?.endQuarter ?? result.midi.endQuarter) }
+                        let staff = candidate.staves.first { $0.id == importedSolo.reference }
+                        let attacks = staff.map { Set($0.notes.map(\.startQuarter)) }
+                        seed.waits.removeAll { wait in
+                            wait.quarter >= result.midi.endQuarter || attacks.map { !$0.contains(wait.quarter) } == true
+                        }
+                        if let initialFollowing, seed.waits.count != initialFollowing.waits.count {
+                            warning += " Wait points without a corresponding solo entrance were skipped."
+                        }
                         if result.score.score != nil && !candidate.staves.contains(where: { $0.id == importedSolo.reference }) {
                             throw MusicalError("The selected solo part could not be matched to its reference.")
                         }
