@@ -41,3 +41,26 @@ public struct WrittenBarMap: Codable, Equatable, Sendable {
         return offset - floor(offset / meter.quartersPerBar) * meter.quartersPerBar
     }
 }
+
+public extension MIDIFile {
+    /// One-based written eighths in 6/8 and quarters in 4/4. A pickup begins
+    /// partway through its nominal bar, even though its first MIDI tick is zero.
+    func writtenPosition(atQuarter quarter: Double) -> (measure: Int, beat: Double)? {
+        guard quarter >= 0, quarter < endQuarter else { return nil }
+        return (barMap.measure(atQuarter: quarter),
+                1 + barMap.phase(atQuarter: quarter) / barMap.meter.quartersPerWrittenBeat)
+    }
+
+    /// Snap an editable written position to the MIDI grid inside the same bar.
+    func quarter(atWrittenMeasure measure: Int, beat: Double) -> Double? {
+        guard measureRange.contains(measure), beat.isFinite else { return nil }
+        let meter = barMap.meter
+        let offset = (beat - 1) * meter.quartersPerWrittenBeat
+        let start = barMap.startQuarter(of: measure)
+        let startPhase = barMap.phase(atQuarter: start)
+        guard offset >= startPhase, offset < meter.quartersPerBar else { return nil }
+        let q = ((start + offset - startPhase) * Double(ppqn)).rounded() / Double(ppqn)
+        guard q < endQuarter, barMap.measure(atQuarter: q) == measure else { return nil }
+        return q
+    }
+}

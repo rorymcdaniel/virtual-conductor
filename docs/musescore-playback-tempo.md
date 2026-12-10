@@ -10,7 +10,7 @@ Run `Scripts/musescore-tempo.py status` to check the active score and selection.
 
 ## Edit and verify
 
-1. Save the native score in MuseScore. Specify the first tempo and any later changes in score order. Use written measure numbers and quarter-note beats, with beat 1 at the start of the bar. Fractions such as `174:3/2` are accepted. Specify the first beat outside the edit as the exclusive end.
+1. Save the native score in MuseScore. Specify the first tempo and any later changes in score order. Use written measure numbers. Count quarters in 4/4 and eighths in 6/8, starting at 1. Enter all tempos in quarter notes per minute. For example, `--tempo 2:4=95` in 6/8 places ♩ = 95 on the fourth eighth of measure 2. Fractions such as `174:3/2` are accepted. Specify the first beat outside the edit as the exclusive end.
 2. Use `preview` to verify an isolated copy, or `apply` to verify the copy and apply the same edit to the open score. The command checks the source and the active score again before applying. An edit that timed out may already have been applied. Check MuseScore before retrying.
 3. Save in MuseScore when satisfied. Run `Scripts/musescore-tempo.py verify RECEIPT` using the receipt path in the command's output. It exports MIDI from the saved file, checks the requested tempos and the original tempo behavior outside the edit, and compares MIDI note events.
 
@@ -23,7 +23,7 @@ Scripts/musescore-tempo.py apply \
   --end 176:1
 ```
 
-The command updates the playback value of written tempo text, sets contained gradual changes to a neutral playback factor, and inserts hidden tempo marks where needed. The tempo at the exclusive end returns to the original value. Include a whole gradual change if the edit overlaps it. Supported scores have a straight 4/4 timeline without repeats, jumps, or pickups. The verifier accounts for MIDI bars MuseScore inserts at timed caesuras.
+The command updates the playback value of written tempo text, sets contained gradual changes to a neutral playback factor, and inserts hidden tempo marks where needed. The tempo at the exclusive end returns to the original value. Include a whole gradual change if the edit overlaps it. Supported scores have uniform 4/4 or 6/8 with full bars and no repeats or jumps. The 4/4 verifier accounts for MIDI bars MuseScore inserts at timed caesuras. The 6/8 bridge rejects timed caesuras and pickups. Practice-tempo edits inside Virtual Conductor can use a pickup mapped from matching notation.
 
 Verification and status report MIDI, WAV, and MusicXML files with the same name as the score. Use repeatable `--export PATH` arguments for files stored elsewhere. **Older than score** means an export may still use the previous tempo. **Same age or newer** is a timestamp check. Re-export a matching set or prepare the connected rehearsal when you need updated accompaniment. The command leaves existing exports in place.
 

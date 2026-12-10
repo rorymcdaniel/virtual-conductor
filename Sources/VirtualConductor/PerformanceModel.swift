@@ -639,7 +639,13 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         guard state == .paused || state == .waiting || state == .interrupted, position >= prepared.timing.prepSeconds else {
             return prepared.timing.startQuarter
         }
-        return max(0, min(ceil(prepared.midi.endQuarter) - 1, floor(prepared.practice.quarter(at: position) + 1e-8)))
+        let midi = prepared.midi
+        let unit = midi.barMap.meter.quartersPerWrittenBeat
+        let pickup = midi.barMap.pickupQuarters
+        let q = min(midi.endQuarter.nextDown, prepared.practice.quarter(at: position))
+        let lastBeat = ceil((midi.endQuarter - pickup) / unit) - 1
+        let beat = min(lastBeat, floor((q - pickup) / unit + 1e-8))
+        return max(0, pickup + beat * unit)
     }
 
     func reset() {

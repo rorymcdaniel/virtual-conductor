@@ -4,6 +4,33 @@ import ConductorCore
 @testable import VirtualConductor
 
 final class PracticeTempoTests: XCTestCase {
+    func testPracticeMarkUsesTheWrittenEighthAfterAPickup() throws {
+        let xml = """
+        <score-partwise><part id="P1"><measure number="0" implicit="yes">
+        <attributes><divisions>2</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+        <note><rest/><duration>2</duration></note></measure>
+        <measure number="1"><note><rest/><duration>6</duration></note></measure></part></score-partwise>
+        """
+        let bars = try MusicXMLScore(data: Data(xml.utf8)).barMap
+        let midi = try FollowingFixture.midi(quarters: 7).usingWrittenBars(bars)
+        XCTAssertNil(midi.quarter(atWrittenMeasure: 0, beat: 1))
+        XCTAssertEqual(midi.quarter(atWrittenMeasure: 0, beat: 5), 0)
+        XCTAssertEqual(midi.quarter(atWrittenMeasure: 1, beat: 1), 1)
+        let q = try XCTUnwrap(midi.quarter(atWrittenMeasure: 1, beat: 4))
+        XCTAssertEqual(q, 2.5)
+        XCTAssertEqual(midi.writtenPosition(atQuarter: q)?.measure, 1)
+        XCTAssertEqual(midi.writtenPosition(atQuarter: q)?.beat, 4)
+        XCTAssertNil(midi.quarter(atWrittenMeasure: 1, beat: 7))
+        XCTAssertNil(midi.quarter(atWrittenMeasure: 1, beat: .infinity))
+        XCTAssertNil(midi.writtenPosition(atQuarter: .nan))
+        XCTAssertNil(midi.writtenPosition(atQuarter: midi.endQuarter))
+        let timing = try PerformanceTiming(midi: midi, preparatoryMeasures: 0)
+        let practice = try PracticeTempo(timing: timing, marks: [.init(quarter: q, bpm: 54)], boundaries: [0])
+        XCTAssertEqual(practice.bpm(atQuarter: 2.49), 120)
+        XCTAssertEqual(practice.bpm(atQuarter: 2.5), 54)
+        XCTAssertEqual(practice.planned.barMap, bars)
+    }
+
     func testRevisionRetainsCompatibleTempoEditsWhenAnotherMarkExceedsTheNewRange() throws {
         let midi = try MIDIFile(data: rampMIDI())
         let valid = PracticeTempoMark(quarter: 1, bpm: 85)

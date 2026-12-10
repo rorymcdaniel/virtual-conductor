@@ -103,11 +103,11 @@ struct MainView: View {
                     if model.state == .running {
                         TimelineView(.periodic(from: .now, by: 0.15)) { _ in
                             if let bpm = model.currentPlaybackBPM {
-                                Text("\(Int(bpm.rounded())) BPM")
+                                Text("♩ = \(Int(bpm.rounded()))")
                                     .font(.system(size: 22, weight: .semibold).monospacedDigit())
                                     .foregroundStyle(.primary)
-                                    .accessibilityLabel("Playback tempo, \(Int(bpm.rounded())) beats per minute")
-                                    .help("Up or Down Arrow adjusts playback by 1 BPM")
+                                    .accessibilityLabel("Playback tempo, \(Int(bpm.rounded())) quarter notes per minute")
+                                    .help("Up or Down Arrow adjusts playback by one quarter note per minute")
                             }
                         }
                         .padding(.bottom, 5)
@@ -213,7 +213,7 @@ struct MainView: View {
 
     private var tempoButton: some View {
         Button("Set tempo…") { model.tempoOpen = true }.disabled(!editable)
-            .help("Set BPM at a measure and beat")
+            .help("Set quarter-note tempo at a written position")
     }
 
     private var controls: some View {

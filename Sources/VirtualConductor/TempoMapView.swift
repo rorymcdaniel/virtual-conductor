@@ -1,9 +1,10 @@
 import SwiftUI
 import Charts
+import ConductorCore
 
 struct TempoMapView: View {
     let entries: [PracticeTempo.Entry]
-    let end: Double
+    let midi: MIDIFile
     let selected: Double?
     let select: (PracticeTempo.Entry) -> Void
     let delete: (PracticeTempo.Entry, Bool) -> Void
@@ -14,11 +15,13 @@ struct TempoMapView: View {
     }
 
     private var measureTicks: [Double] {
-        let measures = Int(ceil(end / 4))
+        let measures = midi.measures
         let target = max(1, Double(measures) / 6)
         let scale = pow(10, floor(log10(target)))
         let step = Int(([1.0, 2, 5, 10].first { $0 * scale >= target } ?? 10) * scale)
-        return [1] + stride(from: max(2, step), through: measures, by: step).map(Double.init)
+        let first = midi.measureRange.lowerBound
+        let labels = stride(from: first, through: midi.measureRange.upperBound, by: step)
+        return labels.map { midi.barMap.startQuarter(of: $0) }
     }
 
     var body: some View {
@@ -32,38 +35,38 @@ struct TempoMapView: View {
             }
             Chart {
                 ForEach(entries) { entry in
-                    LineMark(x: .value("Measure", 1 + entry.quarter / 4), y: .value("BPM", entry.bpm))
+                    LineMark(x: .value("Score quarter", entry.quarter), y: .value("BPM", entry.bpm))
                         .interpolationMethod(.stepEnd)
                         .foregroundStyle(Color.mint)
                     if entry.source == .practice || entry.source == .fixed {
-                        PointMark(x: .value("Measure", 1 + entry.quarter / 4), y: .value("BPM", entry.bpm))
+                        PointMark(x: .value("Score quarter", entry.quarter), y: .value("BPM", entry.bpm))
                             .symbol(.diamond).foregroundStyle(Color.orange)
                     }
                 }
                 if let last = entries.last {
-                    LineMark(x: .value("Measure", 1 + end / 4), y: .value("BPM", last.bpm))
+                    LineMark(x: .value("Score quarter", midi.endQuarter), y: .value("BPM", last.bpm))
                         .interpolationMethod(.stepEnd).foregroundStyle(Color.mint)
                 }
                 if let selected {
-                    RuleMark(x: .value("Selected measure", 1 + selected / 4))
+                    RuleMark(x: .value("Selected score quarter", selected))
                         .foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 1, dash: [3]))
                 }
             }
-            .chartXScale(domain: 1...(1 + end / 4))
+            .chartXScale(domain: 0...midi.endQuarter)
             .chartXAxis { AxisMarks(values: measureTicks) { value in
                 AxisGridLine(); AxisTick()
-                if let m = value.as(Double.self) { AxisValueLabel { Text(String(Int(m))) } }
+                if let m = value.as(Double.self) { AxisValueLabel { Text(String(midi.barMap.measure(atQuarter: m))) } }
             } }
-            .chartXAxisLabel("Measure · 1–\(Int(ceil(end / 4)))")
-            .chartYAxisLabel("Planned BPM")
+            .chartXAxisLabel("Measure · \(midi.measureRange.lowerBound)–\(midi.measureRange.upperBound)")
+            .chartYAxisLabel("Quarter notes per minute")
             .chartYScale(domain: .automatic(includesZero: false))
             .chartOverlay { proxy in
                 GeometryReader { geometry in
                     Color.clear.contentShape(Rectangle()).onTapGesture { point in
                         guard let frame = proxy.plotFrame else { return }
                         let plot = geometry[frame]
-                        guard plot.contains(point), let m: Double = proxy.value(atX: point.x - plot.minX),
-                              let entry = entries.last(where: { $0.quarter <= (m - 1) * 4 }) else { return }
+                        guard plot.contains(point), let quarter: Double = proxy.value(atX: point.x - plot.minX),
+                              let entry = entries.last(where: { $0.quarter <= quarter }) else { return }
                         select(entry)
                     }
                 }
@@ -76,10 +79,10 @@ struct TempoMapView: View {
                             HStack(spacing: 6) {
                                 Button { select(entry) } label: {
                                     HStack {
-                                        Text(PracticeTempoView.location(entry.quarter)).monospacedDigit()
+                                        Text(PracticeTempoView.location(entry.quarter, in: midi)).monospacedDigit()
                                         Spacer()
                                         Text(entry.source.rawValue).foregroundStyle(.secondary)
-                                        Text("\(entry.bpm.formatted(.number.precision(.fractionLength(0...3)))) BPM")
+                                        Text("♩ = \(entry.bpm.formatted(.number.precision(.fractionLength(0...3))))")
                                             .monospacedDigit().frame(minWidth: 100, alignment: .trailing)
                                     }
                                     .padding(.horizontal, 8).padding(.vertical, 4)

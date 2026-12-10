@@ -328,8 +328,8 @@ def verify_saved(args):
 
 def position(text):
     try:
-        bar, quarter = text.split(':')
-        return {'measure': int(bar), 'beat': float(Fraction(quarter))}
+        bar, beat = text.split(':')
+        return {'measure': int(bar), 'beat': float(Fraction(beat))}
     except (ValueError, ZeroDivisionError, OverflowError):
         raise argparse.ArgumentTypeError('Use MEASURE:BEAT, for example 165:1 or 174:3/2.') from None
 
@@ -362,8 +362,8 @@ def main():
     for subcommand in ('apply', 'preview'):
         command = commands.add_parser(subcommand)
         command.add_argument('--score', required=True, type=Path)
-        command.add_argument('--end', required=True, type=position, help='Exclusive range end, MEASURE:BEAT.')
-        command.add_argument('--tempo', required=True, action='append', type=point, help='MEASURE:BEAT=BPM, in score order.')
+        command.add_argument('--end', required=True, type=position, help='Exclusive range end, MEASURE:WRITTEN_BEAT (quarters in 4/4, eighths in 6/8).')
+        command.add_argument('--tempo', required=True, action='append', type=point, help='MEASURE:WRITTEN_BEAT=QUARTER_BPM, in score order.')
         command.add_argument('--export', action='append', type=Path, help='Check this export instead of same-stem defaults.')
     for command in (status, verify):
         command.add_argument('--export', action='append', type=Path, help='Check this export instead of same-stem defaults.')

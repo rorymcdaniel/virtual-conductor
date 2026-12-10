@@ -71,25 +71,25 @@ def native_score(path):
         return ET.fromstring(archive.read(next(name for name in archive.namelist() if name.endswith('.mscx'))))
 
 
-def main():
+def check(music, bar_ticks, written_beat, expected_quarter):
     plugin_name = 'vctempocheck' + uuid4().hex
     plugin = tempo.DOCUMENTS / 'Plugins' / plugin_name
     with tempfile.TemporaryDirectory(prefix='vc-playback-tempo-') as root:
         work = Path(root)
         source = work / 'music.musicxml'
-        source.write_text(MUSIC)
+        source.write_text(music)
         original = work / 'test-score.mscz'
         tempo.run_musescore(tempo.MUSESCORE, [source, '-o', original], original)
         original_bytes = original.read_bytes()
         timestamp = (time.time() + 120) * 1000
-        edit = {'points': [{'measure': 2, 'beat': 1.5, 'bpm': 95}], 'end': {'measure': 4, 'beat': 1}}
+        edit = {'points': [{'measure': 2, 'beat': written_beat, 'bpm': 95}], 'end': {'measure': 4, 'beat': 1}}
         tempo.write_json(work / 'tempo-request.json', {'id': 'status', 'expires': timestamp, 'operation': 'status'})
         tempo.write_json(work / 'prepare.json', dict(edit, id='prepare', expires=timestamp, operation='prepare'))
         tempo.write_json(work / 'apply.json', dict(edit, id='apply', expires=timestamp, operation='apply',
                                                     restoreBpm=152))
         qml = (tempo.RESOURCE / 'VirtualConductor.qml').read_text()
         start, end = qml.index('    onRun:'), qml.index('    Text {')
-        qml = qml[:start] + RUN_REQUESTS + qml[end:]
+        qml = qml[:start] + RUN_REQUESTS.replace('0, 1920', f'0, {bar_ticks}') + qml[end:]
         qml = qml.replace('__BRIDGE_PATH__', json.dumps(str(work))).replace('pluginType: "dialog"', 'pluginType: ""')
         try:
             tempo.write_text(plugin / f'{plugin_name}.qml', qml)
@@ -103,14 +103,16 @@ def main():
             shutil.rmtree(plugin)
         status = tempo.read_json(work / 'status-result.json')
         assert status['success'], status
+        written_unit = {'eighth': 1} if bar_ticks == 1440 else {}
         assert status['document']['selection'] == {
             'kind': 'range',
-            'locations': [{'measure': 1, 'tick': 0, 'quarterBeat': 1},
-                          {'measure': 2, 'tick': 1920, 'quarterBeat': 1}],
+            'locations': [{'measure': 1, 'tick': 0, 'quarterBeat': 1, **written_unit},
+                          {'measure': 2, 'tick': bar_ticks, 'quarterBeat': 1, **written_unit}],
         }, status
         prepared = tempo.read_json(work / 'prepare-result.json')
         assert prepared['success'] and prepared['id'] == 'prepare', prepared
         plan = prepared['plan']
+        assert plan['points'] == [{'quarter': expected_quarter, 'bpm': 95}], plan
         applied = tempo.read_json(work / 'tempo-response.json')
         assert applied['success'], applied
         replay = tempo.read_json(work / 'replay-result.json')
@@ -132,8 +134,13 @@ def main():
         assert tempo.export_status(edited, [explicit])[0]['status'] == 'same age or newer'
         os.utime(explicit, (timestamp / 1000 - 240, timestamp / 1000 - 240))
         assert tempo.export_status(edited, [explicit])[0]['status'] == 'older than score'
-        print('PASS: native selection, prepared playback edit, duplicate rejection, hidden and written tempos, MIDI and export status')
+        print(f'PASS: measure 2, written position {written_beat} at MIDI quarter {expected_quarter}, '
+              'quarter note = 95; native selection, apply, replay rejection and MIDI verification')
 
 
 if __name__ == '__main__':
-    main()
+    check(MUSIC, bar_ticks=1920, written_beat=1.5, expected_quarter=4.5)
+    six_eight = (MUSIC.replace('<beats>4</beats><beat-type>4', '<beats>6</beats><beat-type>8')
+                 .replace('<duration>4</duration>', '<duration>3</duration>')
+                 .replace('<type>whole</type>', '<type>half</type><dot/>'))
+    check(six_eight, bar_ticks=1440, written_beat=4, expected_quarter=4.5)

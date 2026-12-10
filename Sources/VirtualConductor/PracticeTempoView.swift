@@ -14,30 +14,34 @@ struct PracticeTempoView: View {
         self.model = model
         let q = model.tempoEditorQuarter
         _fixed = State(initialValue: model.prepared?.practice.isFixed(atQuarter: q) ?? false)
-        _measure = State(initialValue: String(Int(q / 4) + 1))
-        _beat = State(initialValue: Self.number(q.truncatingRemainder(dividingBy: 4) + 1, precision: 7))
+        let position = model.prepared?.midi.writtenPosition(atQuarter: q)
+        _measure = State(initialValue: String(position?.measure ?? 1))
+        _beat = State(initialValue: Self.number(position?.beat ?? 1, precision: 7))
         _bpm = State(initialValue: Self.number(model.prepared?.practice.bpm(atQuarter: q) ?? 120))
     }
 
     private static func number(_ value: Double, precision: Int = 3) -> String {
         value.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).grouping(.never).precision(.fractionLength(0...precision)))
     }
-    static func location(_ q: Double) -> String {
-        "Measure \(Int(q / 4) + 1), beat \(number(q.truncatingRemainder(dividingBy: 4) + 1, precision: 7))"
+    static func positionUnit(_ midi: MIDIFile) -> String {
+        midi.barMap.meter == .sixEight ? "Eighth" : "Quarter"
     }
+
+    static func location(_ q: Double, in midi: MIDIFile) -> String {
+        guard let position = midi.writtenPosition(atQuarter: q) else { return "End of score" }
+        return "Measure \(position.measure), \(positionUnit(midi).lowercased()) \(number(position.beat, precision: 7))"
+    }
+
     private var quarter: Double? {
-        guard let midi = model.prepared?.midi, let m = Int(measure), (1...midi.measures).contains(m),
-              let b = Double(beat), (1..<5).contains(b) else { return nil }
-        let ticks = ((Double(m - 1) * 4 + b - 1) * Double(midi.ppqn)).rounded()
-        let q = ticks / Double(midi.ppqn)
-        return q < midi.endQuarter ? q : nil
+        guard let measure = Int(measure), let beat = Double(beat) else { return nil }
+        return model.prepared?.midi.quarter(atWrittenMeasure: measure, beat: beat)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Practice tempo").font(.title2.bold())
             if let practice = model.prepared?.practice {
-                TempoMapView(entries: practice.entries, end: practice.planned.endQuarter, selected: quarter, select: select,
+                TempoMapView(entries: practice.entries, midi: practice.planned, selected: quarter, select: select,
                              delete: { entry, includeSteps in
                                  changeMap(practice.deleting(entry, includingTempoSteps: includeSteps))
                              }, hasFollowingSteps: practice.hasFollowingSteps)
@@ -56,27 +60,28 @@ struct PracticeTempoView: View {
             HStack {
                 Text("Measure")
                 TextField("Measure", text: $measure).frame(width: 60)
-                Text("Beat")
-                TextField("Beat", text: $beat).frame(width: 60)
+                let unit = model.prepared.map { Self.positionUnit($0.midi) } ?? "Quarter"
+                Text(unit)
+                TextField(unit, text: $beat).frame(width: 60)
                 Text("♩ =")
-                TextField("BPM", text: $bpm).frame(width: 72)
+                TextField("Quarter notes per minute", text: $bpm).frame(width: 72)
                 Text("BPM")
             }
             .textFieldStyle(.roundedBorder)
             Toggle("Hold this exact BPM until the next tempo marking", isOn: $fixed)
             if let q = quarter, let practice = model.prepared?.practice {
                 if let next = practice.nextMark(after: q) {
-                    Text("Applies until \(Self.location(next).lowercased()), where ♩ = \(Self.number(practice.bpm(atQuarter: next))).")
+                    Text("Applies until \(Self.location(next, in: practice.planned).lowercased()), where ♩ = \(Self.number(practice.bpm(atQuarter: next))).")
                 } else { Text("Applies through the end of the piece.") }
             }
             if let timing = model.prepared?.timing, quarter != timing.startQuarter {
                 Button("Use rehearsal start · measure \(timing.startMeasure)") {
                     measure = String(timing.startMeasure)
-                    beat = "1"
+                    beat = Self.number(timing.midi.writtenPosition(atQuarter: timing.startQuarter)?.beat ?? 1, precision: 7)
                 }
             }
             if let last = model.following.lastFollowedBPM {
-                Button("Use last followed tempo · \(Self.number(last)) BPM") { bpm = Self.number(last) }
+                Button("Use last followed tempo · ♩ = \(Self.number(last))") { bpm = Self.number(last) }
             }
             if let marks = model.prepared?.practice.marks, let q = quarter, marks.contains(where: { $0.quarter == q }) {
                 Button("Remove practice marking") { save(marks.filter { $0.quarter != q }) }
@@ -87,7 +92,7 @@ struct PracticeTempoView: View {
                 Button("Close") { model.tempoOpen = false }.keyboardShortcut(.cancelAction)
                 Button("Set tempo") {
                     guard let q = quarter, let value = Double(bpm), let practice = model.prepared?.practice else {
-                        error = "Enter a measure in this score, a beat from 1 up to (but below) 5, and a tempo in BPM."
+                        error = "Enter a written position in this score and a tempo in quarter notes per minute."
                         return
                     }
                     save(practice.marks.filter { $0.quarter != q } + [PracticeTempoMark(quarter: q, bpm: value, fixed: fixed)])
@@ -103,8 +108,9 @@ struct PracticeTempoView: View {
     }
 
     private func select(_ entry: PracticeTempo.Entry) {
-        measure = String(Int(entry.quarter / 4) + 1)
-        beat = Self.number(entry.quarter.truncatingRemainder(dividingBy: 4) + 1, precision: 7)
+        guard let position = model.prepared?.midi.writtenPosition(atQuarter: entry.quarter) else { return }
+        measure = String(position.measure)
+        beat = Self.number(position.beat, precision: 7)
         bpm = Self.number(entry.bpm)
     }
 

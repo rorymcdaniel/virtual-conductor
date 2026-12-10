@@ -41,8 +41,14 @@ function selectedLocation(score, segment) {
     var measure = score.firstMeasure;
     while (measure.nextMeasure && measure.nextMeasure.tick.ticks <= segment.tick)
         measure = measure.nextMeasure;
-    return {measure: measure.no + measure.noOffset + 1, tick: segment.tick,
-            quarterBeat: 1 + (segment.tick - measure.tick.ticks) / 480};
+    var quarters = (segment.tick - measure.tick.ticks) / 480;
+    var location = {measure: measure.no + measure.noOffset + 1, tick: segment.tick, quarterBeat: 1 + quarters};
+    var meter = measure.timesigNominal;
+    if (meter && meter.numerator === 6 && meter.denominator === 8) {
+        var pickup = measure.tick.ticks === 0 ? Math.max(0, 3 - measure.ticks.ticks / 480) : 0;
+        location.eighth = 1 + 2 * (pickup + quarters);
+    }
+    return location;
 }
 
 function documentInfo(score) {
@@ -64,27 +70,34 @@ function documentInfo(score) {
 
 function playbackPlan(api, score, request) {
     // The MIDI check uses written quarters and requires a linear timeline.
-    var measures = {}, endQuarter = 0;
+    var measures = {}, endQuarter = 0, barTicks, unitTicks;
     for (var measure = score.firstMeasure; measure; measure = measure.nextMeasure) {
         var meter = measure.timesigNominal;
-        if (measure.repeatStart || measure.repeatEnd || measure.repeatJump || measure.irregular ||
-            measure.ticks.ticks !== 1920 || !meter || meter.numerator !== 4 || meter.denominator !== 4)
-            throw new Error('Playback tempo editing currently requires straight 4/4 without repeats, jumps, or pickups.');
+        var sixEight = meter && meter.numerator === 6 && meter.denominator === 8;
+        var fourFour = meter && meter.numerator === 4 && meter.denominator === 4;
+        var ticks = sixEight ? 1440 : 1920;
+        if ((!sixEight && !fourFour) || (barTicks && ticks !== barTicks) ||
+            measure.repeatStart || measure.repeatEnd || measure.repeatJump || measure.irregular ||
+            measure.ticks.ticks !== ticks || measure.tick.ticks !== endQuarter * 480)
+            throw new Error('Playback tempo editing requires uniform 4/4 or 6/8 without repeats, jumps, or pickups.');
+        barTicks = ticks;
+        unitTicks = sixEight ? 240 : 480;
         // MuseScore's API returns the internal zero-based number.
         var number = measure.no + measure.noOffset + 1;
         if (measures[number] !== undefined)
             throw new Error('The score has ambiguous measure numbers.');
         measures[number] = measure.tick.ticks / 480;
-        endQuarter = measures[number] + 4;
+        endQuarter = measures[number] + barTicks / 480;
     }
     if (!request.points || !request.points.length) throw new Error('Provide at least one tempo.');
     function quarter(position, allowEnd) {
         var start = measures[position.measure], beat = position.beat;
         if (allowEnd && position.measure === number + 1 && beat === 1) return endQuarter;
-        if (start === undefined || !Number.isFinite(beat) || beat < 1 || beat >= 5 ||
-            Math.abs(beat * 480 - Math.round(beat * 480)) > 1e-7)
-            throw new Error('Choose a valid measure and quarter-note beat on the score grid.');
-        return start + Math.round((beat - 1) * 480) / 480;
+        var offset = (beat - 1) * unitTicks;
+        if (start === undefined || !Number.isFinite(beat) || offset < 0 || offset >= barTicks ||
+            Math.abs(offset - Math.round(offset)) > 1e-7)
+            throw new Error('Choose a valid written position on the score grid (quarters in 4/4, eighths in 6/8).');
+        return start + Math.round(offset) / 480;
     }
     var end = quarter(request.end, true);
     var points = request.points.map(function (point) {
@@ -102,6 +115,8 @@ function playbackPlan(api, score, request) {
         for (var track = 0; track < score.ntracks; ++track) {
             var breath = s.elementAt(track);
             if (kind(breath, 'Breath') && breath.pause > 0) {
+                if (unitTicks === 240)
+                    throw new Error('Playback tempo editing in 6/8 with a timed caesura needs a verified MIDI pause map.');
                 pauses.push(s.tick / 480);
                 break;
             }
