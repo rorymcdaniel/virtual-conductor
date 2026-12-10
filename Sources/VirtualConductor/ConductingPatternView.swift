@@ -62,8 +62,10 @@ struct ConductingPatternView: View {
                     }
                     Spacer()
                     Button("Restore import choice · In \(timing.midi.openingConductingPattern.pulseCount)") {
-                        apply(.init()) { removed.append(edits) }
-                    }.disabled(edits == .init())
+                        var updated = edits
+                        updated.openingOverride = nil
+                        apply(updated) { removed.append(edits) }
+                    }.disabled(edits.openingOverride == nil)
                 }
                 Divider()
                 HStack {
