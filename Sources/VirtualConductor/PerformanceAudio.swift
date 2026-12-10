@@ -19,7 +19,7 @@ final class PreparedPerformance {
     let segments: [AudioSegment]
     var duration: Double { Double(source.frameLength) / source.format.sampleRate }
     var end: Double { timing.performanceTime(scoreSeconds: max(duration, midi.duration)) }
-    init(midi: MIDIFile, source: AVAudioPCMBuffer, preparation: Int, passages: [CadenzaPassage], startMeasure: Int = 1, tempoMarks: [PracticeTempoMark] = [], tempoBoundaries: Set<Double>? = nil, deletedTempos: Set<Double> = []) throws {
+    init(midi: MIDIFile, source: AVAudioPCMBuffer, preparation: Int, passages: [CadenzaPassage], startMeasure: Int? = nil, tempoMarks: [PracticeTempoMark] = [], tempoBoundaries: Set<Double>? = nil, deletedTempos: Set<Double> = []) throws {
         self.midi = midi; self.source = source
         let timing = try PerformanceTiming(midi: midi, preparatoryMeasures: preparation, startMeasure: startMeasure)
         self.timing = timing
@@ -115,10 +115,11 @@ final class PreparedPerformance {
             let offset = Int((seconds*rate).rounded()-Double(first))
             let length = min(Int(rate * 0.04), Int(count)-offset)
             guard offset >= 0, length > 0 else { continue }
+            let downbeat = timing.position(seconds).beat == 0
             for i in 0..<length {
                 let t = Double(i)/rate
                 let gain = t < 0.002 ? 0.0001 * pow(600, t/0.002) : 0.06 * pow(0.0001/0.06, min(1,(t-0.002)/0.033))
-                dest[offset+i] = Float(sin(2 * .pi * (beat%4 == 0 ? 1000 : 750) * t) * gain)
+                dest[offset+i] = Float(sin(2 * .pi * (downbeat ? 1000 : 750) * t) * gain)
             }
         }
         return AudioSegment(position: position, end: end, music: music, clicks: clicks)

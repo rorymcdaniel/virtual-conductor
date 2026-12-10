@@ -219,8 +219,8 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         return library.versions.first { $0.midi == location.midi }
     }
 
-    func savedStart(for version: RehearsalVersion) -> Int {
-        preference("startMeasure", for: version, fallback: 1)
+    func savedStart(for version: RehearsalVersion) -> Int? {
+        defaults.object(forKey: version.settingsKey + "-startMeasure") as? Int
     }
 
     private func publish(_ updated: ScoreLibrary) throws {
@@ -381,11 +381,11 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         let isVersion = requestedVersion != nil || newVersionName != nil
         if isVersion { pause() }
         let oldState = state
-        let start: Int
-        if (newPiece != nil || importedSolo != nil) && !inherit { start = 1 }
+        let start: Int?
+        if (newPiece != nil || importedSolo != nil) && !inherit { start = nil }
         else if let requestedVersion, fromLibrary || prepared == nil || library.piece(for: requestedVersion) != nil {
             start = savedStart(for: requestedVersion)
-        } else { start = isVersion ? prepared?.timing.startMeasure ?? 1 : 1 }
+        } else { start = isVersion ? prepared?.timing.startMeasure : nil }
         let quarter = isVersion && !fromLibrary && [.paused, .running, .waiting].contains(state) ? prepared.map { $0.practice.quarter(at: elapsed()) } : nil
         if !isVersion && !preservingTake && !linked { museScore.disconnect() }
         run &+= 1; let token = run
@@ -426,7 +426,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     return (midi: score.midi, source: try PreparedPerformance.load(wav, requireAccompaniment: version?.importedSolo != nil), fingerprint: fingerprint, score: score)
                 }.value
                 guard token == run else { return }
-                if version != nil, version?.importedSolo == nil, musicXML != nil, let reason = result.score.unavailable { throw MusicalError(reason) }
+                if version != nil, version?.importedSolo == nil, musicXML != nil, !result.score.hasWrittenBars, let reason = result.score.unavailable { throw MusicalError(reason) }
                 let duration = Double(result.source.frameLength) / result.source.format.sampleRate
                 if version?.importedSolo != nil {
                     guard duration + 0.1 >= result.midi.duration else {
@@ -471,7 +471,9 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 let freshPiece = (newPiece != nil || importedSolo != nil) && !inherit
                 let prep = preference("preparation", for: version, fallback: freshPiece ? 2 : preparation)
                 let values = saved, tempoEdits = edits
-                let new = try await Task.detached { try PreparedPerformance(midi:result.midi,source:result.source,preparation:prep,passages:values,startMeasure:min(start, result.midi.measures),tempoMarks:tempoEdits.marks,tempoBoundaries:boundaries,deletedTempos:tempoEdits.deleted) }.value
+                let range = result.midi.measureRange
+                let selected = min(max(start ?? range.lowerBound, range.lowerBound), range.upperBound)
+                let new = try await Task.detached { try PreparedPerformance(midi:result.midi,source:result.source,preparation:prep,passages:values,startMeasure:selected,tempoMarks:tempoEdits.marks,tempoBoundaries:boundaries,deletedTempos:tempoEdits.deleted) }.value
                 guard token == run else { return }
                 var candidate = scorePreparation
                 candidate.finishLoading(result.score, generation: scoreToken)
@@ -563,6 +565,9 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 updateImportAvailability()
                 if !outputMissing { chooseOutput() }
                 message = "\(result.midi.measures) measures · opening ♩ = \(String(format:"%.1f",new.practice.planned.openingBPM)). Ready.\(warning)\(tempoNotice)"
+                if result.midi.barMap.meter == .sixEight && !result.score.hasWrittenBars {
+                    message += " Measure starts assume full 6/8 bars. Add matching MusicXML to identify a pickup."
+                }
                 if new.duration + 0.1 < new.midi.duration { message += " Audio ends before MIDI; check the matching exports." }
                 importOpen = false
                 if fromLibrary { libraryOpen = false; libraryError = nil }
@@ -599,9 +604,10 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     }
     @discardableResult func chooseStartMeasure(_ text: String) -> Bool {
         guard !locked, let prepared else { return false }
+        let range = prepared.midi.measureRange
         guard let measure = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-              (1...prepared.midi.measures).contains(measure) else {
-            message = "Choose a whole start measure from 1 to \(prepared.midi.measures)."
+              range.contains(measure) else {
+            message = "Choose a whole start measure from \(range.lowerBound) to \(range.upperBound)."
             return false
         }
         rebuild(startMeasure: measure)

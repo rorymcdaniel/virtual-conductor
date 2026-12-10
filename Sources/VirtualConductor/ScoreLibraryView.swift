@@ -180,7 +180,7 @@ private struct ScoreCover: View {
                                 }.padding(.top, 5)
                                 if !piece.movement.isEmpty { Text(piece.movement).foregroundStyle(.secondary) }
                                 HStack(spacing: 6) {
-                                    Text("\(version.name) · m. \(model.savedStart(for: version))")
+                                    Text(version.name + (model.savedStart(for: version).map { " · m. \($0)" } ?? ""))
                                     if model.lastOpenedVersion?.id == version.id {
                                         Text("· Last opened").foregroundStyle(.secondary)
                                     }

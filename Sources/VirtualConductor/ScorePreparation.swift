@@ -30,6 +30,7 @@ struct ScorePreparation {
         let score: MusicXMLScore?
         fileprivate let identity: URL?
         let unavailable: String?
+        private(set) var hasWrittenBars = false
         fileprivate let importedSolo: MusicXMLStaffID?
         fileprivate let document: Data?
         let legacySettingsKey: String
@@ -55,27 +56,27 @@ struct ScorePreparation {
                 let parsed = try MusicXMLScore(data: data)
                 do {
                     try Self.validateMapping(score: parsed, midi: midi)
-                    self.midi = midi
+                    self.midi = midi.usingWrittenBars(parsed.barMap)
                 } catch {
                     guard let mapped = midi.mappingCaesuras(at: parsed.caesuraQuarters) else { throw error }
                     try Self.validateMapping(score: parsed, midi: mapped)
-                    self.midi = mapped
+                    self.midi = mapped.usingWrittenBars(parsed.barMap)
                 }
+                hasWrittenBars = true
                 score = parsed; unavailable = nil
             } catch {
-                self.midi = midi
+                if midi.barMap.meter == .sixEight, let data,
+                   let bars = try? MusicXMLScore.rehearsalBars(data: data, midi: midi) {
+                    self.midi = midi.usingWrittenBars(bars)
+                    hasWrittenBars = true
+                } else { self.midi = midi }
                 score = nil; unavailable = error.localizedDescription
             }
         }
 
         static func validateMapping(score: MusicXMLScore, midi: MIDIFile) throws {
             let tolerance = 1.001 / Double(midi.ppqn)
-            // MuseScore ends MIDI at the final articulated note-off, often just before
-            // the notated barline. Accept that final-measure tail, never extra bars.
-            guard midi.endQuarter <= score.endQuarter + tolerance,
-                  midi.endQuarter > score.endQuarter - 4 + tolerance else {
-                throw MusicalError("MusicXML and MIDI have different musical lengths. Prepare matching exports again.")
-            }
+            try score.validateBarExtent(of: midi)
             let written = Set(score.staves.flatMap(\.soundingIntervals).map(\.startQuarter)).sorted()
             let notes = midi.tracks.flatMap(\.noteEvents).sorted { $0.startQuarter < $1.startQuarter }
             var writtenIndex = 0, playedIndex = 0

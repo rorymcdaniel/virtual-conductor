@@ -4,6 +4,71 @@ import ConductorCore
 @testable import VirtualConductor
 
 final class MeasureStartTests: XCTestCase {
+    /// Seven quarter-note attacks at 120 BPM, with a uniform 6/8 MIDI meter.
+    private func sixEightMIDI(renderedPickup: Bool = false) throws -> MIDIFile {
+        var track: [UInt8] = [0, 0xff, 0x58, 4, renderedPickup ? 1 : 6, renderedPickup ? 2 : 3, 36, 8]
+        for quarter in 0..<7 {
+            if renderedPickup && quarter == 1 { track += [0, 0xff, 0x58, 4, 6, 3, 36, 8] }
+            track += [0, 0x90, 60, 90, 0x83, 0x60, 0x80, 60, 0]
+        }
+        track += [0, 0xff, 0x2f, 0]
+        let header = Array("MThd".utf8) + [0,0,0,6,0,0,0,1,1,0xe0] as [UInt8]
+        return try MIDIFile(data: Data(header + Array("MTrk".utf8) + [0,0,0,UInt8(track.count)] + track))
+    }
+
+    func testMIDISixEightMeasureStartsPlayTheCorrespondingWAVFrames() throws {
+        let midi = try sixEightMIDI()
+        let source = try FollowingFixture.prepared().source
+        for (measure, frame) in [(1, 0), (2, 12000), (3, 24000)] {
+            source.floatChannelData![0][frame] = 0.75
+            let rehearsal = try PreparedPerformance(midi: midi, source: source, preparation: 0, passages: [], startMeasure: measure)
+            let start = rehearsal.timing.prepSeconds
+            XCTAssertEqual(rehearsal.timing.position(start).measure, measure)
+            XCTAssertEqual(rehearsal.timing.startSeconds, Double(frame) / 8000)
+            XCTAssertEqual(rehearsal.segments[0].music.floatChannelData![0][Int((start * 8000).rounded())], 0.75)
+        }
+    }
+
+    func testMatchingWrittenPickupCuesItsLastTwoEighthsBeforeMeasureOne() throws {
+        let note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>"
+        let meter = "<attributes><divisions>1</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        func load(firstFullMeasure: [String], renderedPickup: Bool = false) throws -> ScorePreparation.Loaded {
+            let bars = [[note], firstFullMeasure, [note, note, note]]
+            let measures = bars.enumerated().map { number, notes in
+                "<measure number=\"\(number)\">" + (number == 0 ? meter : "") + notes.joined() + "</measure>"
+            }.joined()
+            let xml = "<score-partwise><part id=\"S\">" + measures + "</part></score-partwise>"
+            try Data(xml.utf8).write(to: url)
+            return ScorePreparation.Loaded(musicXML: url, identity: nil, midi: try sixEightMIDI(renderedPickup: renderedPickup), midiFingerprint: "pickup")
+        }
+        let loaded = try load(firstFullMeasure: [note, note, note], renderedPickup: true)
+        XCTAssertNil(loaded.unavailable)
+        let timing = try PerformanceTiming(midi: loaded.midi, preparatoryMeasures: 0, startMeasure: 0)
+        for (q, measure, eighth) in [(0.0, 0, 5), (0.5, 0, 6), (1, 1, 1), (4, 2, 1)] {
+            let position = timing.position(timing.performanceTime(scoreSeconds: loaded.midi.seconds(atQuarter: q)))
+            XCTAssertEqual(position.measure, measure)
+            XCTAssertEqual(position.beat + 1, eighth)
+        }
+        let second = try PerformanceTiming(midi: loaded.midi, preparatoryMeasures: 0, startMeasure: 2)
+        XCTAssertEqual(second.startSeconds, 2)
+
+        // A broken tie away from a barline disqualifies staff following.
+        // Every barline attack still matches and establishes the written map.
+        let orphanTie = note.replacingOccurrences(of: "</note>", with: "<tie type=\"stop\"/></note>")
+        let barlines = try load(firstFullMeasure: [note, orphanTie, note])
+        XCTAssertNil(barlines.score)
+        XCTAssertTrue(barlines.hasWrittenBars)
+        XCTAssertEqual(barlines.midi.measureRange, 0...2)
+        XCTAssertEqual(barlines.midi.barMap.startQuarter(of: 2), 4)
+
+        let rest = "<note><rest/><duration>1</duration></note>"
+        let rejected = try load(firstFullMeasure: [rest, orphanTie, note])
+        XCTAssertFalse(rejected.hasWrittenBars)
+        XCTAssertEqual(rejected.midi.measureRange, 1...3)
+    }
+
     func testMeasure72PreparationPlaysMeasures70And71AndResumesAtTheSameAudioPosition() throws {
         let midi = try FollowingFixture.midi(quarters: 304), rate = 8000.0
         let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!

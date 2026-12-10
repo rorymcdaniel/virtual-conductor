@@ -31,7 +31,7 @@ public struct TempoSegment: Equatable, Codable, Sendable {
     public let secondsPerQuarter: Double
 }
 
-/// A standard format 0/1 MIDI file with a single 4/4 musical timeline.
+/// A standard format 0/1 MIDI file with a uniform musical timeline.
 public struct MIDIFile: Codable, Sendable {
     public let ppqn: Int
     public let tracks: [MIDITrack]
@@ -39,7 +39,20 @@ public struct MIDIFile: Codable, Sendable {
     public let endQuarter: Double
     public var duration: Double { seconds(atQuarter: endQuarter) }
     public var openingBPM: Double { 60 / segments[0].secondsPerQuarter }
-    public var measures: Int { Int(ceil(endQuarter / 4)) }
+    // Older saved timelines predate explicit meter and were always in 4/4.
+    public private(set) var renderedOpeningQuarters: Double?
+    private var writtenBars: WrittenBarMap?
+    public var barMap: WrittenBarMap { writtenBars ?? WrittenBarMap(meter: .fourFour) }
+    public var measureRange: ClosedRange<Int> {
+        barMap.firstMeasure...barMap.measure(atQuarter: endQuarter.nextDown)
+    }
+    public var measures: Int { measureRange.count }
+
+    public func usingWrittenBars(_ bars: WrittenBarMap) -> MIDIFile {
+        var mapped = self
+        mapped.writtenBars = bars
+        return mapped
+    }
 
     public init(data: Data) throws {
         var reader = MIDIReader(bytes: Array(data))
@@ -56,7 +69,7 @@ public struct MIDIFile: Codable, Sendable {
         // Assignment order preserves the browser's last tempo at a shared tick.
         var tempos: [Int: Int] = [0: 500_000]
         var lastTick = 0
-        var nonCommonMeter = false
+        var meters: [Int: MIDIMeter] = [:]
         for _ in 0..<trackCount {
             guard try reader.tag() == "MTrk" else { throw MusicalError("Invalid MIDI track.") }
             let length = try reader.integer(4)
@@ -93,7 +106,11 @@ public struct MIDIFile: Codable, Sendable {
                         tempos[tick] = us
                     case 88:
                         guard count >= 2 else { throw MusicalError("Invalid MIDI meter.") }
-                        if payload[0] != 4 || payload[1] != 2 { nonCommonMeter = true }
+                        let meter = MIDIMeter(numerator: Int(payload[0]), denominatorPower: Int(payload[1]))
+                        if let existing = meters[tick], existing != meter {
+                            throw MusicalError("Different simultaneous time signatures are unsupported.")
+                        }
+                        meters[tick] = meter
                     case 3: name = String(decoding: payload, as: UTF8.self)
                     default: break
                     }
@@ -124,7 +141,23 @@ public struct MIDIFile: Codable, Sendable {
             try reader.seek(end)
         }
         guard lastTick > 0 else { throw MusicalError("The MIDI file has no musical duration.") }
-        guard !nonCommonMeter else { throw MusicalError("This first version conducts in 4/4 only. This file contains another meter.") }
+        let initial = meters[0] ?? .commonTime
+        let changes = meters.sorted { $0.key < $1.key }.filter { $0.value != initial }
+        if let change = changes.first {
+            // MuseScore emits a short opening time signature lasting exactly one
+            // incomplete bar, then the score's 6/8 meter on its first downbeat.
+            let opening = Double(change.key) / Double(division)
+            guard change.value.scoreMeter == .sixEight, opening < ScoreMeter.sixEight.quartersPerBar,
+                  abs(initial.quarters - opening) <= 0.5 / Double(division),
+                  meters.allSatisfy({ tick, meter in tick < change.key ? meter == initial : meter == change.value }) else {
+                throw MusicalError("Changing time signatures are unsupported.")
+            }
+            renderedOpeningQuarters = opening
+            writtenBars = WrittenBarMap(meter: .sixEight)
+        } else {
+            guard let meter = initial.scoreMeter else { throw MusicalError("Choose a score in uniform 4/4 or 6/8.") }
+            writtenBars = WrittenBarMap(meter: meter)
+        }
         tracks = parsedTracks
         var previousTick = 0, previousUS = 500_000
         var elapsed = 0.0
@@ -169,6 +202,20 @@ public struct MIDIFile: Codable, Sendable {
     }
     public func tempo(atQuarter quarter: Double) -> Double { 60 / segment(at: quarter, key: \.quarter).secondsPerQuarter }
     public func tempo(atSeconds seconds: Double) -> Double { 60 / segment(at: seconds, key: \.seconds).secondsPerQuarter }
+}
+
+private struct MIDIMeter: Equatable {
+    let numerator: Int
+    let denominatorPower: Int
+    static let commonTime = MIDIMeter(numerator: 4, denominatorPower: 2)
+    var quarters: Double { Double(numerator) * 4 / pow(2, Double(denominatorPower)) }
+    var scoreMeter: ScoreMeter? {
+        switch (numerator, denominatorPower) {
+        case (4, 2): .fourFour
+        case (6, 3): .sixEight
+        default: nil
+        }
+    }
 }
 
 private struct MIDIReader {
@@ -319,6 +366,8 @@ public extension MIDIFile {
     }
 
     private init(source: MIDIFile, timeline: [TempoSegment], tracks: [MIDITrack]? = nil, end: Double? = nil) {
+        renderedOpeningQuarters = source.renderedOpeningQuarters
+        writtenBars = source.writtenBars
         ppqn = source.ppqn; self.tracks = tracks ?? source.tracks; endQuarter = end ?? source.endQuarter; segments = timeline
     }
 }
