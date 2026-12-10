@@ -219,7 +219,7 @@ public struct MusicXMLScore: Sendable {
                         }
                         let words = types.filter { $0.name == "words" }.map(\.text).joined(separator: " ").lowercased()
                         if index == 0, abs(q) < 1e-9 {
-                            conductingDirections.formUnion(types.compactMap(\.explicitConductingDirection))
+                            conductingDirections.formUnion(Self.conductingDirections(in: words))
                             metronomePulses.formUnion(types.compactMap(\.metronomePulse))
                         }
                         if let firstWord = words.split(whereSeparator: { !$0.isLetter }).first,
@@ -411,6 +411,22 @@ public struct MusicXMLScore: Sendable {
         ornamentAttacks = ornaments
         measures = parsedMeasures
     }
+    private static func conductingDirections(in text: String) -> [ConductingPattern] {
+        // Keep a meter like “in 6/8” intact. Styled MusicXML words have already
+        // been joined, so “Allegro in six” can be read across text runs.
+        let punctuation = CharacterSet(charactersIn: "(),;.[]:—–")
+        return text.components(separatedBy: punctuation).compactMap { phrase in
+            let words = phrase.split(whereSeparator: { $0.isWhitespace })
+            guard words.count >= 2, words.dropLast().last == "in",
+                  !words.contains("not"), !words.contains("non") else { return nil }
+            switch words.last {
+            case "2", "two", "due": return .two
+            case "6", "six", "sei": return .six
+            default: return nil
+            }
+        }
+    }
+
 }
 
 private struct GraceLocation: Hashable {
@@ -434,21 +450,6 @@ private final class MusicXMLNode {
     init(name: String, attributes: [String: String]) {
         self.name = name
         self.attributes = attributes
-    }
-
-    var explicitConductingDirection: ConductingPattern? {
-        guard name == "words" else { return nil }
-        // Isolate standalone directions, including "Allegro (in two)".
-        let separators = CharacterSet(charactersIn: "(),;.[]:—–")
-        for phrase in text.lowercased().components(separatedBy: separators) {
-            let words = phrase.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-            switch words {
-            case "in 2", "in two", "conduct in 2", "conduct in two", "in due": return .two
-            case "in 6", "in six", "conduct in 6", "conduct in six", "in sei": return .six
-            default: continue
-            }
-        }
-        return nil
     }
 
     var metronomePulse: ConductingPattern? {

@@ -45,6 +45,8 @@ public struct MIDIFile: Codable, Sendable {
     public var barMap: WrittenBarMap { writtenBars ?? WrittenBarMap(meter: .fourFour) }
     // Capture the source opening once. Practice edits can replace the tempo timeline.
     private var sourceOpeningBPM: Double?
+    private static let conductingCrossover = 40.0...50.0
+    private var openingDottedQuarterBPM: Double? { sourceOpeningBPM.map { $0 / 1.5 } }
     private var notatedOpeningPattern: ConductingPattern?
     public var usesDefaultConductingPattern: Bool {
         barMap.meter == .sixEight && notatedOpeningPattern == nil && sourceOpeningBPM == nil
@@ -52,8 +54,8 @@ public struct MIDIFile: Codable, Sendable {
     public var openingConductingPattern: ConductingPattern {
         guard barMap.meter == .sixEight else { return .four }
         if let notatedOpeningPattern { return notatedOpeningPattern }
-        guard let sourceOpeningBPM else { return .two }
-        return sourceOpeningBPM / 1.5 < 40 ? .six : .two
+        guard let openingDottedQuarterBPM else { return .two }
+        return openingDottedQuarterBPM < Self.conductingCrossover.lowerBound ? .six : .two
     }
 
     public var measureRange: ClosedRange<Int> {
@@ -70,8 +72,8 @@ public struct MIDIFile: Codable, Sendable {
     public func usingWrittenScore(_ score: MusicXMLScore) -> MIDIFile {
         var mapped = usingWrittenBars(score.barMap)
         mapped.notatedOpeningPattern = score.openingDirection
-        if mapped.notatedOpeningPattern == nil, let sourceOpeningBPM,
-           (40...50).contains(sourceOpeningBPM / 1.5) {
+        if mapped.notatedOpeningPattern == nil, let openingDottedQuarterBPM,
+           Self.conductingCrossover.contains(openingDottedQuarterBPM) {
             mapped.notatedOpeningPattern = score.openingMetronomePulse
         }
         return mapped
