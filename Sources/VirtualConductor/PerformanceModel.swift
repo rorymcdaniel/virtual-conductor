@@ -267,6 +267,20 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
              newPiece: piece, fromLibrary: true)
     }
 
+    func importScore(_ draft: MuseScoreImport, solo: ImportedSolo, piece: ScorePiece, name: String) async throws {
+        guard !locked, !recording.recording, piece.isNamed, !name.isEmpty else {
+            throw MusicalError("Pause playback and enter a piece and revision name before preparing.")
+        }
+        try await draft.render(solo)
+        try Task.checkCancellation()
+        await load(midi: draft.files.midi, wav: draft.files.wav, musicXML: draft.files.musicXML,
+                   newVersionName: name, newPiece: piece, fromLibrary: true, importedSolo: solo)?.value
+        withExtendedLifetime(draft) {}
+        guard !importOpen, activeVersion?.importedSolo == solo, activePiece?.id == piece.id else {
+            throw MusicalError(message)
+        }
+    }
+
     func selectVersion(_ version: RehearsalVersion) {
         guard !recording.recording, state != .loading, version != activeVersion else { return }
         load(midi: version.midi, wav: version.wav, musicXML: version.musicXML, version: version)
@@ -328,14 +342,15 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     }
 
     func testOutput() { guard !locked else { return }; do { if !audio.ready { chooseOutput() }; try audio.testTone() } catch { message = error.localizedDescription } }
-    func load(midi: URL, wav: URL, musicXML: URL? = nil, scoreIdentity: URL? = nil,
+    @discardableResult func load(midi: URL, wav: URL, musicXML: URL? = nil, scoreIdentity: URL? = nil,
               preservingTake: Bool = false, linked: Bool = false, version requestedVersion: RehearsalVersion? = nil,
               newVersionName: String? = nil, inherit: Bool = false, migrating: Bool = false,
-              newPiece: ScorePiece? = nil, fromLibrary: Bool = false, repairFolder: URL? = nil) {
+              newPiece: ScorePiece? = nil, fromLibrary: Bool = false, repairFolder: URL? = nil,
+              importedSolo: ImportedSolo? = nil) -> Task<Void, Never>? {
         guard recording.preserveCurrentTake() else {
             message = recording.saveMessage
             if libraryOpen { libraryError = message }
-            return
+            return nil
         }
         let initialFollowing = inherit ? scorePreparation.following : nil
         let oldScore = scorePreparation
@@ -353,7 +368,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         let scoreToken = scorePreparation.beginLoading()
         following.stop(); audio.stop(); recording.close(); state = .loading; message = "Reading exports and preparing audio…"
         let root = versionRoot
-        Task {
+        return Task {
             var snapshot: RehearsalVersion?
             var published = false
             var repaired: [URL] = []
@@ -372,6 +387,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                         try RehearsalVersion.snapshot(name: newVersionName, midi: midi, wav: wav, musicXML: musicXML, root: root)
                     }.value
                 }
+                snapshot?.importedSolo = importedSolo
                 let version = snapshot ?? requestedVersion
                 let midi = version?.midi ?? midi, wav = version?.wav ?? wav
                 let musicXML = version?.musicXML ?? musicXML
@@ -386,6 +402,12 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 }.value
                 guard token == run else { return }
                 if version != nil, musicXML != nil, let reason = result.score.unavailable { throw MusicalError(reason) }
+                if version?.importedSolo != nil {
+                    let duration = Double(result.source.frameLength) / result.source.format.sampleRate
+                    guard duration + 0.1 >= result.midi.duration else {
+                        throw MusicalError("The accompaniment ends before the MIDI timeline. Prepare the score again.")
+                    }
+                }
                 if repairFolder != nil, let version, let expected = defaults.string(forKey: version.settingsKey + "-midiFingerprint"),
                    expected != result.fingerprint {
                     throw MusicalError("The MIDI differs from the saved version. Choose its original export.")
@@ -393,15 +415,19 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 let store = creating ? settings : version?.cadenzas ?? settings
                 let tempoKey = version?.settingsKey ?? result.fingerprint
                 var saved: [CadenzaPassage] = []; var warning = ""
-                do { saved = preservingTake || inherit ? passages : try store.load(fingerprint: result.fingerprint); _ = try compileCadenzas(saved,midi:result.midi,audioDuration:Double(result.source.frameLength)/result.source.format.sampleRate) }
+                do {
+                    if preservingTake || inherit { saved = passages }
+                    else if importedSolo == nil { saved = try store.load(fingerprint: result.fingerprint) }
+                    _ = try compileCadenzas(saved, midi: result.midi, audioDuration: Double(result.source.frameLength) / result.source.format.sampleRate)
+                }
                 catch { if version != nil { throw error }; warning = " Saved settings could not load: \(error.localizedDescription)"; saved = [] }
                 let boundaries = result.midi.practiceTempoBoundaries(score: result.score.score)
                 var edits = PracticeTempo.Edits()
                 do {
-                    let saved = try inherit ? prepared?.practice.edits ?? .init() : savedTempoEdits(for: creating ? result.fingerprint : tempoKey)
-                    _ = try result.midi.applyingTempoMarks(saved.marks, boundaries: boundaries, deleted: saved.deleted)
-                    edits = saved
-                } catch { if version != nil { throw error }; warning += " Saved practice tempos could not load." }
+                    if inherit { edits = prepared?.practice.edits ?? .init() }
+                    else if importedSolo == nil { edits = try savedTempoEdits(for: creating ? result.fingerprint : tempoKey) }
+                    _ = try result.midi.applyingTempoMarks(edits.marks, boundaries: boundaries, deleted: edits.deleted)
+                } catch { if version != nil { throw error }; edits = .init(); warning += " Saved practice tempos could not load." }
                 let freshPiece = newPiece != nil && !inherit
                 let prep = preference("preparation", for: version, fallback: freshPiece ? 2 : preparation)
                 let values = saved, tempoEdits = edits
@@ -411,7 +437,16 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 candidate.finishLoading(result.score, generation: scoreToken)
                 if creating, let version {
                     let legacy = defaults.data(forKey: result.score.legacySettingsKey)
-                    let seed = try initialFollowing ?? legacy.map { try JSONDecoder().decode(FollowingConfiguration.self, from: $0) } ?? FollowingConfiguration()
+                    var seed = FollowingConfiguration()
+                    if let importedSolo {
+                        seed = initialFollowing ?? FollowingConfiguration()
+                        seed.solo = importedSolo.reference
+                        if result.score.score != nil && !candidate.staves.contains(where: { $0.id == importedSolo.reference }) {
+                            throw MusicalError("The selected solo part could not be matched to its reference.")
+                        }
+                    } else {
+                        seed = try initialFollowing ?? legacy.map { try JSONDecoder().decode(FollowingConfiguration.self, from: $0) } ?? FollowingConfiguration()
+                    }
                     try candidate.saveFollowing(seed)
                     if seed.solo != nil, candidate.selectedStaffID == nil {
                         warning += " Choose the solo staff for this revision. Your wait points have been retained."
@@ -504,7 +539,10 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         load(midi: location.midi, wav: location.wav, musicXML: location.musicXML,
              scoreIdentity: location.scoreIdentity, linked: museScore.connected, version: activeVersion)
     }
-    func selectSoloStaff(_ id: MusicXMLStaffID?) { scorePreparation.selectStaff(id) }
+    func selectSoloStaff(_ id: MusicXMLStaffID?) {
+        guard activeVersion?.importedSolo == nil else { return }
+        scorePreparation.selectStaff(id)
+    }
     func setLongRestThreshold(_ value: Int) {
         longRestSetup.setThreshold(value, preparation: scorePreparation)
         remember(longRestSetup.threshold, "restThreshold")
@@ -672,6 +710,9 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                                  cadenzas: prepared.passages, followWrittenCadenzas: configuration.followWrittenCadenzas)
     }
     func saveFollowing(_ values: FollowingConfiguration, tolerance: Double, inputID: UInt32? = nil) throws {
+        if let solo = activeVersion?.importedSolo, values.solo != solo.reference {
+            throw MusicalError("Choose Add revision to prepare accompaniment for a different solo part.")
+        }
         if values.enabled || !values.waits.isEmpty || !values.freePassages.isEmpty { _ = try followingPlan(configuration: values) }
         guard tolerance.isFinite, (0...75).contains(tolerance) else { throw MusicalError("Choose a tempo tolerance from 0–75%.") }
         let input = inputID.flatMap { id in devices.first(where: { $0.input && $0.id == id }) }

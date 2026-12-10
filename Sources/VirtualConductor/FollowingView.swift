@@ -26,7 +26,7 @@ struct FollowingView: View {
             Picker("Solo staff", selection: $values.solo) {
                 Text("Choose solo staff").tag(Optional<MusicXMLStaffID>.none)
                 ForEach(model.scorePreparation.staves, id: \.id) { staff in Text(staff.displayName).tag(Optional(staff.id)) }
-            }.disabled(model.scorePreparation.staves.isEmpty)
+            }.disabled(model.scorePreparation.staves.isEmpty || model.activeVersion?.importedSolo != nil)
             if let reason = model.scorePreparation.unavailableReason {
                 Text(reason)
                     .font(.callout).foregroundStyle(.orange)

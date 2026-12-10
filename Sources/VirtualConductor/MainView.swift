@@ -11,6 +11,7 @@ private enum ExportAction: String {
 struct MainView: View {
     @ObservedObject var model: PerformanceModel
     @State private var exportAction = ExportAction.load
+    @State private var importSource: URL?
     @State private var museScoreOpen = false
     @State private var startMeasureText = "1"
     @State private var measureError = ""
@@ -47,8 +48,10 @@ struct MainView: View {
         Group {
             if model.libraryOpen {
                 ScoreLibraryView(model: model) { savingCurrent in
-                    exportAction = savingCurrent ? .saveCurrent : .piece
-                    model.importOpen = true
+                    if savingCurrent {
+                        exportAction = .saveCurrent
+                        model.importOpen = true
+                    } else { chooseScore(for: .piece) }
                 }
             } else { conductor }
         }
@@ -61,13 +64,30 @@ struct MainView: View {
                 museScoreOpen = false; model.load(midi: files.midi, wav: files.wav, musicXML: files.musicXML, scoreIdentity: model.museScore.sourceURL, linked: true)
             }
         }
-        .sheet(isPresented: $model.importOpen) { ImportExportsView(action: exportAction, model: model) }
+        .sheet(isPresented: $model.importOpen) {
+            if exportAction == .piece, let importSource {
+                MuseScoreImportView(model: model, source: importSource)
+            } else { ImportExportsView(action: exportAction, model: model) }
+        }
         .sheet(isPresented: $model.tempoOpen) { PracticeTempoView(model: model) }
         .sheet(isPresented: $model.editorOpen) { CadenzaEditorView(model: model) }
         .sheet(isPresented: $model.followingOpen) { FollowingView(model: model) }
         .sheet(isPresented: $model.utilityOpen, onDismiss: model.closeRecording) {
             RecordingView(model: model.recording, onClose: model.closeRecording)
         }
+    }
+
+    private func chooseScore(for action: ExportAction) {
+        model.filePanelOpen = true
+        defer { model.filePanelOpen = false }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "mscz") ?? .data]
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose score"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        importSource = url
+        exportAction = action
+        model.importOpen = true
     }
 
     private var conductor: some View {
@@ -239,7 +259,7 @@ struct MainView: View {
                         ForEach(model.scorePreparation.staves, id: \.id) { staff in
                             Text(staff.displayName).tag(Optional(staff.id))
                         }
-                    }.frame(maxWidth: 380).disabled(model.scorePreparation.staves.isEmpty || model.locked)
+                    }.frame(maxWidth: 380).disabled(model.scorePreparation.staves.isEmpty || model.activeVersion?.importedSolo != nil || model.locked)
                     Stepper(value: Binding(get: { model.longRestSetup.threshold }, set: { model.setLongRestThreshold($0) }), in: 1...Int.max) {
                         Text("Long rest: at least \(model.longRestSetup.threshold) full measures").monospacedDigit()
                     }.fixedSize().disabled(model.locked)
@@ -308,7 +328,7 @@ private struct ImportExportsView: View {
     let action: ExportAction
     @State private var name = ""
     @State private var piece = ScorePiece()
-    private var addingPiece: Bool { action == .piece || action == .saveCurrent }
+    private var addingPiece: Bool { action == .saveCurrent }
     private var needsScore: Bool { action != .load && !addingPiece }
     @ObservedObject var model: PerformanceModel
     @State private var midi: URL?

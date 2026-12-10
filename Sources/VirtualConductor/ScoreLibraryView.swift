@@ -215,7 +215,7 @@ private struct ScoreCover: View {
             }
         } else if model.unfiledVersions.isEmpty {
             ContentUnavailableView("Add your first piece", systemImage: "books.vertical",
-                                   description: Text("Choose a matching MIDI and WAV once. Add MusicXML for solo following and long-rest cues."))
+                                   description: Text("Choose a saved MuseScore file, then select the part you play."))
         }
     }
 

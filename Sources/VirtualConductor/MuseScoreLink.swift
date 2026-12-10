@@ -33,7 +33,7 @@ struct TempoPoint: Codable, Equatable {
     private let executable: URL
     private let renderExtensionFolder: URL
     init(root: URL? = nil,
-         executable: URL = URL(fileURLWithPath: "/Applications/MuseScore 4.app/Contents/MacOS/mscore"),
+         executable: URL = ScoreProcess.museScore,
          renderExtensionFolder: URL? = nil) {
         self.executable = executable
         self.renderExtensionFolder = renderExtensionFolder ?? FileManager.default.homeDirectoryForCurrentUser
@@ -201,20 +201,7 @@ struct TempoPoint: Codable, Equatable {
         return RehearsalFiles(score: score, midi: midi, wav: wav, musicXML: musicXML)
     }
     private func process(_ arguments: [String], log: URL) async throws {
-        let executable = executable
-        try await Task.detached {
-            let process = Process(); process.executableURL = executable; process.arguments = arguments
-            FileManager.default.createFile(atPath: log.path, contents: nil)
-            let output = try FileHandle(forWritingTo: log); defer { try? output.close() }
-            process.standardOutput = output; process.standardError = output
-            try process.run()
-            let deadline = Date().addingTimeInterval(180)
-            while process.isRunning {
-                if Date() > deadline || Task.isCancelled { process.terminate(); throw MusicalError("MuseScore export stopped. The previous rehearsal is retained.") }
-                try await Task.sleep(for: .milliseconds(200))
-            }
-            guard process.terminationStatus == 0 else { throw MusicalError("MuseScore export failed. Details: \(log.path)") }
-        }.value
+        try await ScoreProcess.run(executable, arguments, log: log)
     }
 }
 

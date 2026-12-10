@@ -8,6 +8,8 @@ struct RehearsalVersion: Codable, Identifiable, Equatable {
     let wav: URL
     let musicXML: URL?
 
+    var importedSolo: ImportedSolo?
+
     var directory: URL { midi.deletingLastPathComponent() }
     var settingsKey: String { "version-" + id.uuidString }
     var cadenzas: CadenzaSettings { CadenzaSettings(fileURL: directory.appendingPathComponent("passages.json")) }
