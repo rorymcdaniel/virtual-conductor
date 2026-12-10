@@ -19,13 +19,13 @@ Recording another take or closing the recording window without Keep does not app
 
 ## Supported first version
 
-- Native scores with a straight 4/4 timeline. Timing can change inside held notes and rests.
+- Native scores with a straight, full-bar 4/4 or 6/8 timeline. Timing can change inside held notes and rests.
 - Visible, text-following tempo markings. Existing tempo text in the passage is replaced. The original effective tempo is restored at its end.
 - Gradual tempo changes wholly inside the passage are removed. A gradual change crossing a passage boundary is refused rather than altering outside music.
 - Requests have IDs and expire; Keep checks that the same score is selected and its musical content matches the prepared revision. It does not retry a failed Keep automatically.
 - Export failure retains the prior rehearsal. Preparation and rendering run separate bounded MuseScore processes for MIDI, WAV and MusicXML. A missing or invalid MusicXML export prevents publication of the replacement bundle.
 
-Repeats, jumps, and pickup bars are not yet supported for Keep and produce a specific message. Preparation/playback can still use the saved exports. The main MIDI reader also requires 4/4. These limits are temporary implementation limits, not changes to the intended product behavior.
+Keep checks for repeats, jumps and pickup bars before applying the interpretation. Rehearsal playback has its own mapping checks. In uniform 6/8, matching MusicXML can establish a written pickup for the conductor and accompaniment.
 
 ## Validation and known gaps
 
@@ -52,7 +52,7 @@ Prepare a rehearsal, then choose **Solo staff** and a positive **Long rest** thr
 
 Manual **Load new exports…** also accepts an optional matching uncompressed MusicXML file. All three files must come from the same score snapshot. MIDI/WAV alone continue to play, with a message explaining why long-rest cues are unavailable. Score replacement clears staff selection when its association cannot be established. Keeping an interpretation refreshes cues from the matching preview exports and current tempo map.
 
-Cues support a linear, constant-4/4 score without pickups. Unsupported repeats, jumps, meter changes or unestablished MusicXML-to-MIDI mapping disable cues with a reason. The mapping check is conservative; it may reject playback ornaments or other exports whose note positions differ. Cross-staff tie continuations without a matching MIDI attack are conservatively unavailable. It does not expand repeats or follow the soloist.
+Cues support a validated linear 4/4 or 6/8 score, including mapped 6/8 pickups. Unsupported repeats, jumps, meter changes or unestablished MusicXML-to-MIDI mapping disable cues with a reason. The mapping check is conservative; it may reject playback ornaments or other exports whose note positions differ. Cross-staff tie continuations without a matching MIDI attack are conservatively unavailable. It does not expand repeats or follow the soloist.
 
 A qualifying rest displays a counter from its first full resting measure, even before the threshold has elapsed in playback. Eight full resting measures show **1/8** through **8/8**. If the next entrance is measure 9 beat 3.5, the count stays **8/8** through the partial rest, the entrance cue begins at beat 3, and the count ends at the entrance. There is no ninth full resting measure, earlier preparatory cue or invented entrance after a trailing rest.
 
