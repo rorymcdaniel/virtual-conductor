@@ -9,7 +9,9 @@
 - Keep the selected part’s notes and timing in the MIDI and MusicXML used for following and entrance cues. The source score stays available for normal playback and editing.
 - If the selected part cannot be identified for muting or the accompaniment render fails, explain the problem and keep the import out of the library until preparation succeeds.
 
-After saving edits in MuseScore, choose **Add revision…** and select the updated `.mscz`. Reuse the previous solo part when it can be identified reliably. Otherwise, ask the performer to select it again before rendering. Prepare the new revision with its own accompaniment and keep the previous revision playable. Saving the score in MuseScore alone does not update the rehearsal.
+Use **Add revision…** as the single action for creating another named rehearsal setup under a piece. Remove the separate **Add version…** choice. A performer can use the same score to prepare a revision for Horn 2 and later reopen Horn 1 with its own accompaniment and cues ready to play.
+
+After saving edits in MuseScore, choose **Add revision…** and select the updated `.mscz`. Preselect the previous solo part when it can be identified reliably and allow the performer to change it. Otherwise, ask the performer to select it again before rendering. Prepare the new revision with its own accompaniment and keep the previous revision playable. Saving the score in MuseScore alone does not update the rehearsal.
 
 **Acceptance check.** Import a score with an audible solo horn and a separate orchestral horn part. At an exposed solo entrance, listen for the absence of the recorded solo attack and check that the conductor still expects the live entrance at the written beat. At the orchestral horn’s entrance, confirm that it is audible at its saved level. Reopen the piece from the library and check the same passage.
 

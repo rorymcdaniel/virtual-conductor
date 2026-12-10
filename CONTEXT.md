@@ -4,6 +4,9 @@ Virtual Conductor supports playing a solo part with accompaniment.
 
 ## Language
 
+**Revision**:
+A named, separately playable rehearsal setup for a piece, with its own accompaniment, solo part and cues. Different revisions can use the same score.
+
 **Solo staff**:
 The staff the performer identifies as their own written part. One performer’s part can include simultaneous notes, such as a violin double stop.
 
