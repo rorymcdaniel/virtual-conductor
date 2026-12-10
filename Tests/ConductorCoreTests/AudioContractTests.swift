@@ -33,6 +33,17 @@ final class AudioContractTests: XCTestCase {
         let tailStart = Int(((p.timing.musicalEnd-second.position)*rate).rounded())
         XCTAssertTrue((tailStart..<Int(second.clicks.frameLength)).allSatisfy { second.clicks.floatChannelData![0][$0] == 0 })
     }
+    func testPausingJustAfterAnOffbeatPedalReturnKeepsSkippedClicksSilent() throws {
+        let base = try FollowingFixture.prepared()
+        let pedal = CadenzaPassage(startMeasure: 1, startBeat: 2, returnMeasure: 2, returnBeat: 1.03125)
+        let prepared = try PreparedPerformance(midi: base.midi, source: base.source, preparation: 0, passages: [pedal])
+        let returned = prepared.segments[1]
+        let pause = returned.position + 0.001
+        let resumed = try prepared.playbackSegment(1, from: pause)
+        XCTAssertEqual(returned.clicks.floatChannelData![0][10], 0)
+        XCTAssertEqual(resumed.clicks.floatChannelData![0][2], 0)
+    }
+
     func testCadenzaReleaseStopsAtQuietGapAndNeverPlaysAnUnlimitedTail() throws {
         let base = try FollowingFixture.prepared(), rate = 8000.0
         for continuous in [false, true] {

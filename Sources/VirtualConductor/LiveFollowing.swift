@@ -107,8 +107,10 @@ extension InputCapture: FollowingInput {}
         let beginsInFreeTime = plan.freePassages.contains { $0.start <= timing.startQuarter && timing.startQuarter < $0.end } ||
             plan.cadenzas.contains { $0.startQuarter <= timing.startQuarter && timing.startQuarter < $0.returnQuarter }
         let startBoundary = beginsInFreeTime ? [timing.prepSeconds] : []
-        let limits = Array(Set([0, position, prepared.end] + startBoundary + points.filter { $0 >= timing.startQuarter }
-            .map { timing.performanceTime(scoreSeconds: midi.seconds(atQuarter: $0)) }))
+        let passageBoundaries = [0, prepared.end] + startBoundary + points.filter { $0 >= timing.startQuarter }
+            .map { timing.performanceTime(scoreSeconds: midi.seconds(atQuarter: $0)) }
+        let resumedPassageStart = passageBoundaries.filter { $0 <= position }.max()
+        let limits = Array(Set(passageBoundaries + [position]))
             .filter { $0 >= 0 && $0 <= prepared.end }.sorted()
         var releases = Dictionary(uniqueKeysWithValues: plan.freePassages.compactMap { gap -> (Double, Double)? in
             guard !plan.waits.contains(gap.start), !plan.cadenzas.contains(where: { $0.startQuarter == gap.start }) else { return nil }
@@ -120,7 +122,8 @@ extension InputCapture: FollowingInput {}
         let releaseLimits = releases
         let segments = try await Task.detached(priority: .userInitiated) {
             try zip(limits, limits.dropFirst()).map { start, end in
-                try PreparedPerformance.makeSegment(source: prepared.source, timing: prepared.timing, position: start, end: end, ringOutUntil: releaseLimits[end])
+                try PreparedPerformance.makeSegment(source: prepared.source, timing: prepared.timing,
+                    position: start, end: end, ringOutUntil: releaseLimits[end], clicksFrom: start == position ? resumedPassageStart : nil)
             }
         }.value
         guard token == generation else { throw CancellationError() }

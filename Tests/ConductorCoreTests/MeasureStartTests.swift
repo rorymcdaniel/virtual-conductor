@@ -54,6 +54,20 @@ final class MeasureStartTests: XCTestCase {
         let second = try PerformanceTiming(midi: loaded.midi, preparatoryMeasures: 0, startMeasure: 2)
         XCTAssertEqual(second.startSeconds, 2)
 
+        // One written measure before measure 1 is the two-eighth pickup.
+        let fromPickup = try PerformanceTiming(midi: loaded.midi, preparatoryMeasures: 1, startMeasure: 1)
+        XCTAssertEqual(fromPickup.position(fromPickup.leadSeconds).beat, 4)
+        XCTAssertEqual(fromPickup.position(fromPickup.leadSeconds).measure, 0)
+        XCTAssertEqual(fromPickup.clicks.filter { $0.time < fromPickup.prepSeconds }.map(\.quarter), [0, 0.5])
+        XCTAssertEqual(fromPickup.prepSeconds - fromPickup.leadSeconds, 0.5)
+
+        // Starting before the score still counts complete nominal bars into the
+        // downbeat of measure 1. The written pickup sounds inside the last one.
+        let padded = try PerformanceTiming(midi: loaded.midi, preparatoryMeasures: 2, startMeasure: 1)
+        XCTAssertEqual(padded.position(padded.leadSeconds).measure, -1)
+        XCTAssertEqual(padded.position(padded.leadSeconds).beat, 0)
+        XCTAssertEqual(padded.prepSeconds - padded.leadSeconds, 3)
+
         // A broken tie away from a barline disqualifies staff following.
         // Every barline attack still matches and establishes the written map.
         let orphanTie = note.replacingOccurrences(of: "</note>", with: "<tie type=\"stop\"/></note>")

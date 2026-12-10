@@ -760,16 +760,10 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         if state == .finished { reset() }
         if scorePreparation.following.enabled && importedFollowingAvailable { startFollowing(prepared); return }
         let start = position, index = passageIndex
-        let end = prepared.segments[index].end
         run &+= 1; let token = run; state = .starting
         Task {
             do {
-                let segment: AudioSegment
-                if abs(start-prepared.segments[index].position) < 1e-8 { segment = prepared.segments[index] }
-                else {
-                    let release = index < prepared.passages.count ? PreparedPerformance.cadenzaReleaseEnd(prepared.passages[index], timing: prepared.timing) : nil
-                    segment = try await Task.detached { try PreparedPerformance.makeSegment(source:prepared.source,timing:prepared.timing,position:start,end:end,ringOutUntil:release) }.value
-                }
+                let segment = try await Task.detached { try prepared.playbackSegment(index, from: start) }.value
                 guard token == run else { return }
                 try begin(segment,immediate:false)
             } catch { guard token == run else { return }; state = .paused; message = error.localizedDescription }

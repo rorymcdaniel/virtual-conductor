@@ -73,7 +73,16 @@ final class PreparedPerformance {
         }
         return buffer
     }
-    static func makeSegment(source: AVAudioPCMBuffer, timing: PerformanceTiming, position: Double, end: Double, ringOutUntil: Double? = nil) throws -> AudioSegment {
+    func playbackSegment(_ index: Int, from position: Double) throws -> AudioSegment {
+        let original = segments[index]
+        if position == original.position { return original }
+        let release = index < passages.count ? Self.cadenzaReleaseEnd(passages[index], timing: timing) : nil
+        return try Self.makeSegment(source: source, timing: timing, position: position, end: original.end,
+                                    ringOutUntil: release, clicksFrom: original.position)
+    }
+
+    static func makeSegment(source: AVAudioPCMBuffer, timing: PerformanceTiming, position: Double, end: Double,
+                            ringOutUntil: Double? = nil, clicksFrom: Double? = nil) throws -> AudioSegment {
         let rate = source.format.sampleRate
         // A single rounding function is used for boundaries and source offsets.
         let first = Int64((position * rate).rounded()), last = Int64((end * rate).rounded())
@@ -116,14 +125,18 @@ final class PreparedPerformance {
             }
         }
         let dest = clicks.floatChannelData![0]; dest.initialize(repeating: 0, count: Int(count))
+        let firstAttack = Int(((clicksFrom ?? position) * rate).rounded())
         for click in timing.clicks {
-            let seconds = click.time
-            guard seconds >= position-1e-8, seconds < end else { continue }
-            let offset = Int((seconds*rate).rounded()-Double(first))
-            let length = min(Int(rate * 0.04), Int(count)-offset)
-            guard offset >= 0, length > 0 else { continue }
+            let attack = Int((click.time * rate).rounded())
+            // Continue the original waveform on resume. A fresh cue only
+            // sounds clicks whose attacks belong to the new passage.
+            guard attack >= firstAttack else { continue }
+            let offset = attack - Int(first)
+            let firstSample = max(0, -offset)
+            let endSample = min(Int(rate * 0.04), Int(last - first) - offset)
+            guard firstSample < endSample else { continue }
             let downbeat = click.beat == 0
-            for i in 0..<length {
+            for i in firstSample..<endSample {
                 let t = Double(i)/rate
                 let gain = t < 0.002 ? 0.0001 * pow(600, t/0.002) : 0.06 * pow(0.0001/0.06, min(1,(t-0.002)/0.033))
                 dest[offset+i] = Float(sin(2 * .pi * (downbeat ? 1000 : 750) * t) * gain)

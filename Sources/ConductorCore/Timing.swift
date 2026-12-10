@@ -32,6 +32,7 @@ public struct PerformanceTiming: Sendable {
     public let patternEdits: ConductingPatternEdits
     private let openingPattern: ConductingPattern
     private let patternChanges: [(quarter: Double, pattern: ConductingPattern)]
+    private let preparationStartSeconds: Double
     private let firstBeatQuarter: Double
 
     public init(midi: MIDIFile, preparatoryMeasures: Int, startMeasure selectedMeasure: Int? = nil,
@@ -54,24 +55,26 @@ public struct PerformanceTiming: Sendable {
         startSeconds = midi.seconds(atQuarter: startQuarter)
         startingBPM = midi.tempo(atSeconds: startSeconds)
         let meter = midi.barMap.meter
-        prepBeats = preparatoryMeasures * Int(meter.quartersPerBar / meter.quartersPerWrittenBeat)
-        preparationStartQuarter = startQuarter - Double(preparatoryMeasures) * meter.quartersPerBar
-        // Preparation is the preceding score passage. Negative quarters provide
-        // a silent count-in at the opening tempo when it extends before bar 1.
-        let preparationStartSeconds = midi.seconds(atQuarter: preparationStartQuarter)
+        // Count the preceding written measures, including a shortened pickup.
+        // A count-in extending before the score uses full nominal bars.
+        let firstMeasure = startMeasure - preparatoryMeasures
+        preparationStartQuarter = range.contains(firstMeasure) ? midi.barMap.startQuarter(of: firstMeasure)
+            : startQuarter - Double(preparatoryMeasures) * meter.quartersPerBar
+        preparationStartSeconds = midi.seconds(atQuarter: preparationStartQuarter)
         let firstQuarter = preparationStartQuarter
         let liftPattern = patternChanges.last { $0.quarter < firstQuarter }?.pattern ?? openingPattern
         leadSeconds = liftPattern.quartersPerPulse * 60 / midi.tempo(atSeconds: preparationStartSeconds)
-        prepSeconds = leadSeconds + startSeconds - preparationStartSeconds
-        musicalEnd = prepSeconds + midi.duration - startSeconds
+        prepSeconds = leadSeconds + (startSeconds - preparationStartSeconds)
+        musicalEnd = leadSeconds + (midi.duration - preparationStartSeconds)
         let unit = meter.quartersPerWrittenBeat
         let pickup = midi.barMap.pickupQuarters
         firstBeatQuarter = pickup + ceil((preparationStartQuarter - pickup) / unit) * unit
+        prepBeats = max(0, Int(ceil((startQuarter - firstBeatQuarter) / unit)))
         totalBeats = max(0, Int(ceil((midi.endQuarter - firstBeatQuarter) / unit)))
     }
 
-    public func performanceTime(scoreSeconds: Double) -> Double { prepSeconds + scoreSeconds - startSeconds }
-    public func scoreTime(performanceSeconds: Double) -> Double { performanceSeconds - prepSeconds + startSeconds }
+    public func performanceTime(scoreSeconds: Double) -> Double { leadSeconds + (scoreSeconds - preparationStartSeconds) }
+    public func scoreTime(performanceSeconds: Double) -> Double { preparationStartSeconds + (performanceSeconds - leadSeconds) }
 
     public func pattern(atQuarter quarter: Double) -> ConductingPattern {
         patternChanges.last { $0.quarter <= quarter }?.pattern ?? openingPattern
@@ -118,17 +121,24 @@ public struct PerformanceTiming: Sendable {
         if time < leadSeconds {
             let pattern = pattern(atQuarter: preparationStartQuarter.nextDown)
             let unit = pattern.quartersPerPulse
-            let quarter = preparationStartQuarter + (max(0, time) / leadSeconds - 1) * unit
-            let phase = midi.barMap.phase(atQuarter: quarter) / unit
-            return ConductingPosition(pattern: pattern, beat: Int(floor(phase)), f: phase - floor(phase), measure: nil,
+            let target = midi.barMap.phase(atQuarter: preparationStartQuarter) / unit
+            let landing = target < 1 ? target + Double(pattern.pulseCount) : target
+            let phase = min(landing.nextDown, landing - 1 + max(0, time) / leadSeconds)
+            return ConductingPosition(pattern: pattern, beat: Int(floor(phase)) % pattern.pulseCount, f: phase - floor(phase), measure: nil,
                 preparing: true, leadIn: true, ended: false, bpm: unit * 60 / leadSeconds)
         }
         let seconds = scoreTime(performanceSeconds: time)
         let unit = midi.barMap.meter.quartersPerWrittenBeat
         let raw = midi.quarter(atSeconds: seconds)
         let nearest = midi.barMap.pickupQuarters + ((raw - midi.barMap.pickupQuarters) / unit).rounded() * unit
-        let onBeat = abs(raw - nearest) < 1e-9 && midi.seconds(atQuarter: nearest) <= seconds + 1e-7
-        let quarter = min(midi.endQuarter - 1e-8, onBeat ? nearest : raw)
+        // Converting between seconds and quarters can round across a landing.
+        // Its scheduled time determines which side owns the display frame.
+        var quarter = raw
+        if abs(raw - nearest) < 1e-9 {
+            let landing = performanceTime(scoreSeconds: midi.seconds(atQuarter: nearest))
+            quarter = time >= landing ? nearest : min(raw, nearest.nextDown)
+        }
+        quarter = min(midi.endQuarter - 1e-8, quarter)
         let pattern = pattern(atQuarter: quarter)
         let phase = midi.barMap.phase(atQuarter: quarter) / pattern.quartersPerPulse
         return ConductingPosition(pattern: pattern, beat: Int(floor(phase)), f: phase - floor(phase),

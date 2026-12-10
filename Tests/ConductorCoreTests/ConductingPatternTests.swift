@@ -92,7 +92,7 @@ final class ConductingPatternTests: XCTestCase {
                                              (21, 60.0, .six, .two)] {
             let t = timing.performanceTime(scoreSeconds: score.seconds(atQuarter: quarter))
             XCTAssertEqual(t, original.performanceTime(scoreSeconds: score.seconds(atQuarter: quarter)))
-            let before = timing.position(t - 0.00001), landing = timing.position(t)
+            let before = timing.position(t.nextDown), landing = timing.position(t)
             XCTAssertEqual(before.pattern, old)
             XCTAssertEqual(before.beat, old.pulseCount - 1)
             XCTAssertEqual(landing.pattern, new)
@@ -104,6 +104,23 @@ final class ConductingPatternTests: XCTestCase {
             XCTAssertEqual(approach.y, downbeat.y, accuracy: 0.001)
             XCTAssertEqual(timing.clicks.filter { $0.quarter == quarter }.map(\.beat), [0])
             XCTAssertEqual(timing.clicks.filter { (quarter..<(quarter + 3)).contains($0.quarter) }.count, new.pulseCount)
+        }
+    }
+
+    func testFirstScheduledClickAtAChangeLandsAfterTheSilentUpbeat() throws {
+        let score = try MIDIFile(data: midiData(tempo: 322_581, bars: 22))
+        let edits = ConductingPatternEdits(openingOverride: .two, changes: [17: .six, 21: .two])
+        for (measure, pattern) in [(17, ConductingPattern.six), (21, .two)] {
+            let timing = try PerformanceTiming(midi: score, preparatoryMeasures: 0, startMeasure: measure, patternEdits: edits)
+            let landing = try XCTUnwrap(timing.clicks.first(where: { $0.beat == 0 }))
+            let lift = timing.position(landing.time.nextDown)
+            XCTAssertEqual(lift.beat, lift.pattern.pulseCount - 1)
+            XCTAssertGreaterThan(lift.f, 0.99)
+            XCTAssertEqual(landing.time, timing.leadSeconds)
+            XCTAssertEqual(timing.prepSeconds, timing.leadSeconds)
+            XCTAssertFalse(timing.position(landing.time).leadIn)
+            XCTAssertEqual(timing.position(landing.time).pattern, pattern)
+            XCTAssertEqual(timing.position(landing.time).measure, measure)
         }
     }
 
