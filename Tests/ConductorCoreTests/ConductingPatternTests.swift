@@ -81,6 +81,30 @@ final class ConductingPatternTests: XCTestCase {
         }
     }
 
+    func testChangesAt17And21ShareOneLandingAndClickWithoutMovingTheScore() throws {
+        let score = try FollowingFixture.midi(quarters: 66).usingWrittenBars(midi(tempo: nil).barMap)
+        let edits = ConductingPatternEdits(openingOverride: .two, changes: [17: .six, 21: .two])
+        let original = try PerformanceTiming(midi: score, preparatoryMeasures: 0)
+        let timing = try PerformanceTiming(midi: score, preparatoryMeasures: 0, patternEdits: edits)
+        for (measure, quarter, old, new) in [(17, 48.0, ConductingPattern.two, ConductingPattern.six),
+                                             (21, 60.0, .six, .two)] {
+            let t = timing.performanceTime(scoreSeconds: score.seconds(atQuarter: quarter))
+            XCTAssertEqual(t, original.performanceTime(scoreSeconds: score.seconds(atQuarter: quarter)))
+            let before = timing.position(t - 0.00001), landing = timing.position(t)
+            XCTAssertEqual(before.pattern, old)
+            XCTAssertEqual(before.beat, old.pulseCount - 1)
+            XCTAssertEqual(landing.pattern, new)
+            XCTAssertEqual(landing.beat, 0)
+            XCTAssertEqual(landing.measure, measure)
+            let approach = ConductorGeometry.point(pattern: old, beat: before.beat, phase: before.f)
+            let downbeat = ConductorGeometry.point(pattern: new, beat: 0, phase: landing.f)
+            XCTAssertEqual(approach.x, downbeat.x, accuracy: 0.001)
+            XCTAssertEqual(approach.y, downbeat.y, accuracy: 0.001)
+            XCTAssertEqual(timing.clicks.filter { $0.quarter == quarter }.map(\.beat), [0])
+            XCTAssertEqual(timing.clicks.filter { (quarter..<(quarter + 3)).contains($0.quarter) }.count, new.pulseCount)
+        }
+    }
+
     func testPlayerSeesAnItalianSixAndAnOutwardTwoWithTheSameDownbeat() {
         let downbeat = ConductorGeometry.point(beat: 0, phase: 0)
         for pattern in [ConductingPattern.two, .six] {

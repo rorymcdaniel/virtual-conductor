@@ -29,13 +29,25 @@ public struct PerformanceTiming: Sendable {
     public let prepSeconds: Double
     public let musicalEnd: Double
     public let totalBeats: Int
+    public let patternEdits: ConductingPatternEdits
+    private let openingPattern: ConductingPattern
+    private let patternChanges: [(quarter: Double, pattern: ConductingPattern)]
     private let firstBeatQuarter: Double
 
-    public init(midi: MIDIFile, preparatoryMeasures: Int, startMeasure selectedMeasure: Int? = nil) throws {
+    public init(midi: MIDIFile, preparatoryMeasures: Int, startMeasure selectedMeasure: Int? = nil,
+                patternEdits: ConductingPatternEdits = .init()) throws {
         guard (0...99).contains(preparatoryMeasures) else { throw MusicalError("Choose 0–99 whole preparatory measures.") }
         let range = midi.measureRange
         let startMeasure = selectedMeasure ?? range.lowerBound
         guard range.contains(startMeasure) else { throw MusicalError("Choose a start measure from \(range.lowerBound) to \(range.upperBound).") }
+        guard patternEdits == patternEdits.carried(to: midi) else {
+            throw MusicalError("Choose In 2 or In 6 at a written 6/8 measure in this score.")
+        }
+        self.patternEdits = patternEdits
+        openingPattern = patternEdits.openingOverride ?? midi.openingConductingPattern
+        patternChanges = patternEdits.changes.sorted { $0.key < $1.key }.map {
+            (midi.barMap.startQuarter(of: $0.key), $0.value)
+        }
         self.midi = midi
         self.startMeasure = startMeasure
         startQuarter = midi.barMap.startQuarter(of: startMeasure)
@@ -47,7 +59,9 @@ public struct PerformanceTiming: Sendable {
         // Preparation is the preceding score passage. Negative quarters provide
         // a silent count-in at the opening tempo when it extends before bar 1.
         let preparationStartSeconds = midi.seconds(atQuarter: preparationStartQuarter)
-        leadSeconds = midi.openingConductingPattern.quartersPerPulse * 60 / midi.tempo(atSeconds: preparationStartSeconds)
+        let firstQuarter = preparationStartQuarter
+        let liftPattern = patternChanges.last { $0.quarter < firstQuarter }?.pattern ?? openingPattern
+        leadSeconds = liftPattern.quartersPerPulse * 60 / midi.tempo(atSeconds: preparationStartSeconds)
         prepSeconds = leadSeconds + startSeconds - preparationStartSeconds
         musicalEnd = prepSeconds + midi.duration - startSeconds
         let unit = meter.quartersPerWrittenBeat
@@ -59,7 +73,15 @@ public struct PerformanceTiming: Sendable {
     public func performanceTime(scoreSeconds: Double) -> Double { prepSeconds + scoreSeconds - startSeconds }
     public func scoreTime(performanceSeconds: Double) -> Double { performanceSeconds - prepSeconds + startSeconds }
 
-    public func pattern(atQuarter quarter: Double) -> ConductingPattern { midi.openingConductingPattern }
+    public func pattern(atQuarter quarter: Double) -> ConductingPattern {
+        patternChanges.last { $0.quarter <= quarter }?.pattern ?? openingPattern
+    }
+
+    /// Freeze the effective opening along with the changes for a recorded take.
+    public var patternSnapshot: ConductingPatternEdits {
+        guard midi.barMap.meter == .sixEight else { return .init() }
+        return ConductingPatternEdits(openingOverride: openingPattern, changes: patternEdits.changes)
+    }
 
     /// Thin the written grid to the conducting pulses. A pickup can begin inside a pulse.
     public var clicks: some Sequence<ConductingClick> {
