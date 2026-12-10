@@ -8,6 +8,7 @@ final class OutputRenderStart: Sendable {
     let failed = Atomic<Bool>(false)
     let host = Atomic<UInt64>(0)
     let deferredFrames = Atomic<Int>(0)
+    let rendering = Atomic<Bool>(false)
 }
 
 /// Drives the existing playback graph through a HAL output unit, bypassing
@@ -18,6 +19,7 @@ final class OutputRenderStart: Sendable {
     let format: AVAudioFormat
     private let renderStart = OutputRenderStart()
     private var silence: AVAudioPCMBuffer?
+    private var startupBuffer: AVAudioPCMBuffer?
     private let deviceID: AudioDeviceID
     private let subdevices: [AudioObjectID]
 
@@ -41,6 +43,7 @@ final class OutputRenderStart: Sendable {
     func prepare(engine: AVAudioEngine) throws {
         try engine.enableManualRenderingMode(.realtime, format: format, maximumFrameCount: unit.maximumFramesToRender)
         let render = engine.manualRenderingBlock, start = renderStart
+        startupBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512)
         let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: unit.maximumFramesToRender)!
         silence.frameLength = silence.frameCapacity
         for channel in 0..<Int(format.channelCount) {
@@ -61,6 +64,11 @@ final class OutputRenderStart: Sendable {
             guard timestamp.pointee.mHostTime >= start.host.load(ordering: .acquiring) else {
                 clear(); return noErr
             }
+            guard !start.rendering.exchange(true, ordering: .acquiring) else { clear(); return noErr }
+            defer { start.rendering.store(false, ordering: .releasing) }
+            guard timestamp.pointee.mHostTime >= start.host.load(ordering: .acquiring) else {
+                clear(); return noErr
+            }
             var error: OSStatus = 0
             let result = render(frames, buffers, &error)
             if result != .success {
@@ -75,6 +83,44 @@ final class OutputRenderStart: Sendable {
 
     func start() throws { try unit.startHardware() }
     func hold() { renderStart.host.store(UInt64.max, ordering: .releasing) }
+    /// The hardware is held while the players are scheduled. Render only the
+    /// processor's initial silence now so a confirmed cue needn't wait for
+    /// those same silent frames to play at the device's real-time rate.
+    /// A nil result requests a fresh normal start to preserve every sample.
+    func primeSilentStartup(engine: AVAudioEngine, latency: Double) -> Double? {
+        guard let buffer = startupBuffer else { return 0 }
+        // A callback may already be finishing a render when hold() closes
+        // the gate. Only the control thread waits, and only for a short cue.
+        let deadline = ContinuousClock.now + .milliseconds(3)
+        while renderStart.rendering.exchange(true, ordering: .acquiring) {
+            guard ContinuousClock.now < deadline else { return 0 }
+            Thread.sleep(forTimeInterval: 0.0002)
+        }
+        defer { renderStart.rendering.store(false, ordering: .releasing) }
+        return Self.primeSilentStartup(engine: engine, buffer: buffer, latency: latency)
+    }
+
+    static func primeSilentStartup(engine: AVAudioEngine, buffer: AVAudioPCMBuffer, latency: Double) -> Double? {
+        // Leave one small block of headroom for the sample-rate converter.
+        let rate = buffer.format.sampleRate
+        guard latency.isFinite, latency > 0, latency < 0.25 else { return 0 }
+        let frames = max(0, Int(latency * rate) - Int(buffer.frameCapacity))
+        var rendered = 0
+        let render = engine.manualRenderingBlock
+        while rendered < frames {
+            let count = min(frames - rendered, Int(buffer.frameCapacity))
+            buffer.frameLength = AVAudioFrameCount(count)
+            var error: OSStatus = 0
+            guard render(buffer.frameLength, buffer.mutableAudioBufferList, &error) == .success else { return nil }
+            for channel in 0..<Int(buffer.format.channelCount) {
+                let samples = UnsafeBufferPointer(start: buffer.floatChannelData![channel], count: count)
+                if samples.contains(where: { $0 != 0 }) { return nil }
+            }
+            rendered += count
+        }
+        return Double(rendered) / rate
+    }
+
     func resume(at host: Double) { renderStart.host.store(AVAudioTime.hostTime(forSeconds: host), ordering: .releasing) }
     func stop() {
         unit.stopHardware(); unit.outputProvider = nil

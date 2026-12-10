@@ -194,15 +194,29 @@ final class PreparedPerformance {
         hardwareOutput?.hold()
         // A fresh start/resume must not inherit time-stretch buffering from the
         // previous phrase. Adjacent appended buffers still remain continuous.
-        timePitch.reset()
-        // Returns use now, with no startup lead. Preparation/pause starts retain the browser's 200 ms lead.
-        let host = Self.hostSeconds + (immediate ? 0 : 0.2)
+        var host = Self.hostSeconds + (immediate ? 0 : 0.2)
         let at = hardwareOutput == nil ? AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: host)) : nil
-        music.scheduleBuffer(segment.music, at: nil)
-        clicks.scheduleBuffer(segment.clicks, at: nil)
-        do {
+        func schedule() throws {
+            timePitch.reset()
+            music.scheduleBuffer(segment.music, at: nil)
+            clicks.scheduleBuffer(segment.clicks, at: nil)
             try music.playAudio(at: at)
             try clicks.playAudio(at: at)
+        }
+        var primed = 0.0
+        do {
+            try schedule()
+            if immediate, playbackRate == 1, let hardwareOutput {
+                if let silence = hardwareOutput.primeSilentStartup(engine: engine, latency: timePitch.latency) {
+                    primed = silence
+                } else {
+                    // An effect or format converter produced sound inside its
+                    // advertised latency. Restart to keep the complete attack.
+                    music.stop(); clicks.stop()
+                    try schedule()
+                }
+                host = Self.hostSeconds
+            }
             hardwareOutput?.resume(at: host)
         } catch {
             stop()
@@ -210,10 +224,9 @@ final class PreparedPerformance {
             throw error
         }
         // presentationLatency includes downstream output latency; never add device latency again.
-        audibleOrigin = host + outputLatency - segment.position
-        clockHost = host + outputLatency + timePitch.latency
+        clockHost = host + outputLatency + timePitch.latency - primed
         clockPosition = segment.position
-        audibleOrigin += timePitch.latency
+        audibleOrigin = clockHost - segment.position
     }
     func position(host: Double = PerformanceAudio.hostSeconds) -> Double {
         clockPosition + max(0, host - clockHost) * playbackRate

@@ -32,7 +32,13 @@ start therefore drifts after tempo changes. Instead the adapter holds rendering
 until the requested hardware host time; both players are started while held.
 This preserves the 200 ms startup lead independently of tempo. Immediate returns
 have no extra lead. Starts are quantized to an output buffer, with output and
-time-pitch latency included in the transport clock.
+the remaining time-pitch latency included in the transport clock.
+
+For an immediate return at the original audio rate, the aggregate output holds
+the device while it renders the time-pitch processor’s startup silence. It leaves
+one block of headroom for sample-rate conversion. If that render produces any
+sound, playback restarts at the original sample so the orchestral attack stays
+intact. The conductor clock accounts for the silence actually rendered.
 
 ## Reproducible checks
 
