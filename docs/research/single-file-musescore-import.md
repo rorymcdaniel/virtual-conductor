@@ -2,7 +2,7 @@
 
 ## Agreed first release
 
-**Add piece… → choose a saved MuseScore file → choose “I play this part” → prepare the rehearsal.** Direct library import and part selection are one feature. Selecting **Solo Horn** tells Virtual Conductor which part to silence in the performance WAV and which music to retain as the solo reference. The musician can complete the import inside Virtual Conductor using the installed MuseScore renderer.
+**Add piece… → choose a saved MuseScore file → choose “I play this part” → prepare the rehearsal.** Clicking **Add piece…** on the Score library screen opens the file picker immediately. The only file the performer supplies is one saved MuseScore score (`.mscz`). After the performer selects their part, Virtual Conductor generates the WAV, MIDI and MusicXML internally. Selecting **Solo Horn** tells Virtual Conductor which part to silence in the performance WAV and which music to retain as the solo reference. The musician can complete the import inside Virtual Conductor using the installed MuseScore renderer.
 
 - The performer chooses one solo part written entirely on one dedicated staff. A solo part spanning multiple staves, such as a piano grand staff, is outside the first release. Accompaniment parts may span multiple staves. Trust that selection and mute every note on the staff in the performance WAV. Separating two players who share a staff is outside the scope of this import. Simultaneous notes are valid solo writing and must never trigger a shared-staff check, warning or rejection.
 - Render the accompaniment from a working copy with the selected part muted. Preserve the saved mix of the remaining parts, including other horns.
@@ -14,7 +14,7 @@ Use **Add revision…** as the single action for creating another named rehearsa
 
 After saving edits in MuseScore, choose **Add revision…** and select the updated `.mscz`. Preselect the previous solo part when it can be identified reliably and allow the performer to change it. Otherwise, ask the performer to select it again before rendering. Prepare the new revision with its own accompaniment and keep the previous revision playable. Saving the score in MuseScore alone does not update the rehearsal.
 
-**Acceptance check.** Import a score with an audible solo horn and a separate orchestral horn part. At an exposed solo entrance, listen for the absence of the recorded solo attack and check that the conductor still expects the live entrance at the written beat. At the orchestral horn’s entrance, confirm that it is audible at its saved level. Reopen the piece from the library and check the same passage.
+**Acceptance check.** Start on the Score library screen and click **Add piece…**. Verify the first prompt asks for one MuseScore file and the entire flow requires just that file. Import a score with an audible solo horn and a separate orchestral horn part. At an exposed solo entrance, listen for the absence of the recorded solo attack and check that the conductor still expects the live entrance at the written beat. At the orchestral horn’s entrance, confirm that it is audible at its saved level. Reopen the piece from the library and check the same passage.
 
 Also import a solo violin staff containing double stops. Verify import succeeds without a warning about multiple players, both pitches are absent from the WAV, and both are retained in the score reference.
 
