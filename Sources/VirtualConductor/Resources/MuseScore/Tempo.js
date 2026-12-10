@@ -36,6 +36,13 @@ function newTempo(api, cursor, quarter, bpm, visible) {
     cursor.add(tempo);
 }
 
+// MuseScore's native grid has 480 ticks per quarter note.
+function writtenBeatTicks(meter) {
+    if (meter && meter.numerator === 6 && meter.denominator === 8) return 240;
+    if (meter && meter.numerator === 4 && meter.denominator === 4) return 480;
+    return 0;
+}
+
 function selectedLocation(score, segment) {
     if (!segment) return null;
     var measure = score.firstMeasure;
@@ -43,10 +50,10 @@ function selectedLocation(score, segment) {
         measure = measure.nextMeasure;
     var quarters = (segment.tick - measure.tick.ticks) / 480;
     var location = {measure: measure.no + measure.noOffset + 1, tick: segment.tick, quarterBeat: 1 + quarters};
-    var meter = measure.timesigNominal;
-    if (meter && meter.numerator === 6 && meter.denominator === 8) {
-        var pickup = measure.tick.ticks === 0 ? Math.max(0, 3 - measure.ticks.ticks / 480) : 0;
-        location.eighth = 1 + 2 * (pickup + quarters);
+    var unitTicks = writtenBeatTicks(measure.timesigNominal);
+    if (unitTicks === 240) {
+        var missingTicks = measure.tick.ticks === 0 ? Math.max(0, 6 * unitTicks - measure.ticks.ticks) : 0;
+        location.eighth = 1 + (missingTicks + segment.tick - measure.tick.ticks) / unitTicks;
     }
     return location;
 }
@@ -73,15 +80,13 @@ function playbackPlan(api, score, request) {
     var measures = {}, endQuarter = 0, barTicks, unitTicks;
     for (var measure = score.firstMeasure; measure; measure = measure.nextMeasure) {
         var meter = measure.timesigNominal;
-        var sixEight = meter && meter.numerator === 6 && meter.denominator === 8;
-        var fourFour = meter && meter.numerator === 4 && meter.denominator === 4;
-        var ticks = sixEight ? 1440 : 1920;
-        if ((!sixEight && !fourFour) || (barTicks && ticks !== barTicks) ||
+        unitTicks = writtenBeatTicks(meter);
+        var ticks = unitTicks && meter.numerator * unitTicks;
+        if (!unitTicks || (barTicks && ticks !== barTicks) ||
             measure.repeatStart || measure.repeatEnd || measure.repeatJump || measure.irregular ||
             measure.ticks.ticks !== ticks || measure.tick.ticks !== endQuarter * 480)
             throw new Error('Playback tempo editing requires uniform 4/4 or 6/8 without repeats, jumps, or pickups.');
         barTicks = ticks;
-        unitTicks = sixEight ? 240 : 480;
         // MuseScore's API returns the internal zero-based number.
         var number = measure.no + measure.noOffset + 1;
         if (measures[number] !== undefined)

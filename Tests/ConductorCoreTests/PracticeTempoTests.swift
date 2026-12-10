@@ -24,11 +24,33 @@ final class PracticeTempoTests: XCTestCase {
         XCTAssertNil(midi.quarter(atWrittenMeasure: 1, beat: .infinity))
         XCTAssertNil(midi.writtenPosition(atQuarter: .nan))
         XCTAssertNil(midi.writtenPosition(atQuarter: midi.endQuarter))
+        XCTAssertEqual(midi.writtenBeatQuarter(containing: 2.75), 2.5)
+        XCTAssertEqual(midi.writtenBeatQuarter(containing: 7.5), 6.5)
         let timing = try PerformanceTiming(midi: midi, preparatoryMeasures: 0)
         let practice = try PracticeTempo(timing: timing, marks: [.init(quarter: q, bpm: 54)], boundaries: [0])
         XCTAssertEqual(practice.bpm(atQuarter: 2.49), 120)
         XCTAssertEqual(practice.bpm(atQuarter: 2.5), 54)
         XCTAssertEqual(practice.planned.barMap, bars)
+    }
+
+    func testTempoEditorRoundTripsTupletPickupOnTheMIDITickGrid() throws {
+        let midi = try FollowingFixture.midi(quarters: 7)
+        for (divisions, pickupDuration, firstEighth, firstDownbeat) in [
+            (3, 1, 6.3333333, 160), (7, 2, 6.4285714, 137)
+        ] {
+            let xml = """
+            <score-partwise><part id="P1"><measure number="0" implicit="yes">
+            <attributes><divisions>\(divisions)</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+            <note><rest/><duration>\(pickupDuration)</duration></note></measure>
+            <measure number="1"><note><rest/><duration>\(3 * divisions)</duration></note></measure></part></score-partwise>
+            """
+            let score = try midi.usingWrittenBars(MusicXMLScore(data: Data(xml.utf8)).barMap)
+            XCTAssertEqual(score.quarter(atWrittenMeasure: 0, beat: firstEighth), 0)
+            let q = Double(firstDownbeat) / 480
+            XCTAssertEqual(score.quarter(atWrittenMeasure: 1, beat: 1), q)
+            XCTAssertEqual(score.writtenPosition(atQuarter: q)?.measure, 1)
+            XCTAssertEqual(score.writtenPosition(atQuarter: q)?.beat, 1)
+        }
     }
 
     func testRevisionRetainsCompatibleTempoEditsWhenAnotherMarkExceedsTheNewRange() throws {

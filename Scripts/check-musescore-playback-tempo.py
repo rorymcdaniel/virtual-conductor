@@ -44,7 +44,7 @@ MUSIC = '''<?xml version="1.0"?>
 RUN_REQUESTS = '''
     onRun: {
         var score = curScore;
-        score.selection.selectRange(0, 1920, 0, 1);
+        score.selection.selectRange(0, __SELECTION_END_TICK__, 0, 1);
         processTempoRequest();
         statusOutput.write(tempoResponseFile.read());
         score.selection.clear();
@@ -89,7 +89,7 @@ def check(music, bar_ticks, written_beat, expected_quarter):
                                                     restoreBpm=152))
         qml = (tempo.RESOURCE / 'VirtualConductor.qml').read_text()
         start, end = qml.index('    onRun:'), qml.index('    Text {')
-        qml = qml[:start] + RUN_REQUESTS.replace('0, 1920', f'0, {bar_ticks}') + qml[end:]
+        qml = qml[:start] + RUN_REQUESTS.replace('__SELECTION_END_TICK__', str(bar_ticks)) + qml[end:]
         qml = qml.replace('__BRIDGE_PATH__', json.dumps(str(work))).replace('pluginType: "dialog"', 'pluginType: ""')
         try:
             tempo.write_text(plugin / f'{plugin_name}.qml', qml)

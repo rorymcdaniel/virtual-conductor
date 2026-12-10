@@ -43,12 +43,39 @@ public struct WrittenBarMap: Codable, Equatable, Sendable {
 }
 
 public extension MIDIFile {
+    private func onTickGrid(_ quarter: Double) -> Double {
+        (quarter * Double(ppqn)).rounded() / Double(ppqn)
+    }
+
+    private func openingPhase(of measure: Int) -> Double {
+        guard measure == barMap.firstMeasure, barMap.pickupQuarters > 0 else { return 0 }
+        return barMap.meter.quartersPerBar - barMap.pickupQuarters
+    }
+
     /// One-based written eighths in 6/8 and quarters in 4/4. A pickup begins
     /// partway through its nominal bar, even though its first MIDI tick is zero.
     func writtenPosition(atQuarter quarter: Double) -> (measure: Int, beat: Double)? {
         guard quarter >= 0, quarter < endQuarter else { return nil }
-        return (barMap.measure(atQuarter: quarter),
-                1 + barMap.phase(atQuarter: quarter) / barMap.meter.quartersPerWrittenBeat)
+        var measure = barMap.measure(atQuarter: quarter)
+        // A written tuplet barline may fall between MIDI ticks. Classify its
+        // nearest tick as the downbeat in both directions of the conversion.
+        if quarter >= onTickGrid(barMap.startQuarter(of: measure + 1)) {
+            measure += 1
+        } else if quarter < onTickGrid(barMap.startQuarter(of: measure)) {
+            measure -= 1
+        }
+        let offset = quarter - onTickGrid(barMap.startQuarter(of: measure)) + openingPhase(of: measure)
+        return (measure, 1 + offset / barMap.meter.quartersPerWrittenBeat)
+    }
+
+    /// Anchor the editor to the current written beat, including while paused
+    /// in the trailing WAV after the final written note.
+    func writtenBeatQuarter(containing quarter: Double) -> Double {
+        let unit = barMap.meter.quartersPerWrittenBeat
+        let pickup = onTickGrid(barMap.pickupQuarters)
+        let lastBeat = ceil((endQuarter - pickup) / unit) - 1
+        let beat = min(lastBeat, floor((quarter - pickup) / unit + 1e-8))
+        return max(0, pickup + beat * unit)
     }
 
     /// Snap an editable written position to the MIDI grid inside the same bar.
@@ -57,10 +84,10 @@ public extension MIDIFile {
         let meter = barMap.meter
         let offset = (beat - 1) * meter.quartersPerWrittenBeat
         let start = barMap.startQuarter(of: measure)
-        let startPhase = barMap.phase(atQuarter: start)
-        guard offset >= startPhase, offset < meter.quartersPerBar else { return nil }
-        let q = ((start + offset - startPhase) * Double(ppqn)).rounded() / Double(ppqn)
-        guard q < endQuarter, barMap.measure(atQuarter: q) == measure else { return nil }
+        guard offset >= 0, offset < meter.quartersPerBar else { return nil }
+        let q = onTickGrid(start + offset - openingPhase(of: measure))
+        guard q >= onTickGrid(start), q < onTickGrid(barMap.startQuarter(of: measure + 1)),
+              q < endQuarter else { return nil }
         return q
     }
 }
