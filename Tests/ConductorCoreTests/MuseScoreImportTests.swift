@@ -124,6 +124,33 @@ import ConductorCore
         XCTAssertEqual(level(try XCTUnwrap(model.prepared).source, at: 4.5), orchestra, accuracy: orchestra * 0.05)
         XCTAssertEqual(model.scorePreparation.following.waits, config.waits)
 
+        let otherHorn = draft.parts[1]
+        try await model.importScore(draft, solo: otherHorn, destination: .revision(of: version, samePart: false), name: "Horn 2")
+        let second = try XCTUnwrap(model.activeVersion)
+        let opposite = try XCTUnwrap(model.prepared)
+        XCTAssertEqual(model.activePiece?.id, draft.piece.id)
+        XCTAssertEqual(model.scorePreparation.selectedStaffID, otherHorn.reference)
+        XCTAssertEqual(model.passages, [])
+        XCTAssertTrue(model.scorePreparation.following.waits.isEmpty)
+        XCTAssertTrue(opposite.practice.edits.isEmpty)
+        XCTAssertEqual(opposite.practice.planned.openingBPM, 120)
+        XCTAssertEqual(level(opposite.source, at: 0.5), level(full, at: 0.5), accuracy: 0.001)
+        XCTAssertLessThan(level(opposite.source, at: 4.5), 0.0001)
+        XCTAssertTrue(opposite.midi.tracks.flatMap(\.noteEvents).contains { $0.startQuarter == 8 && $0.pitch == 64 })
+        let duetLaunch = launch()
+        duetLaunch.startInLibrary()
+        duetLaunch.openFromLibrary(version)
+        while duetLaunch.state == .loading { await Task.yield() }
+        XCTAssertEqual(duetLaunch.versions.map(\.id), [version.id, quieter.id, second.id])
+        XCTAssertEqual(duetLaunch.scorePreparation.selectedStaffID, horn.reference)
+        XCTAssertEqual(duetLaunch.passages, [passage])
+        XCTAssertEqual(duetLaunch.scorePreparation.following.waits, config.waits)
+        XCTAssertEqual(duetLaunch.prepared?.practice.planned.openingBPM, 90)
+        XCTAssertLessThan(level(try XCTUnwrap(duetLaunch.prepared).source, at: 0), 0.00001)
+        duetLaunch.selectVersion(quieter)
+        while duetLaunch.state == .loading { await Task.yield() }
+        XCTAssertEqual(level(try XCTUnwrap(duetLaunch.prepared).source, at: 4.5), quieterLevel)
+
         let violin = draft.parts[2]
         try await model.importScore(draft, solo: violin, destination: .piece(ScorePiece(title: "Violin rehearsal")), name: "Violin")
         let backing = try XCTUnwrap(model.prepared)

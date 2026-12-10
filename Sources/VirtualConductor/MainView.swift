@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import ConductorCore
 
 private enum ExportAction: String {
-    case piece = "Add piece", saveCurrent = "Save current rehearsal", load = "Load new exports", add = "Add version", revision = "Add revision", duplicate = "Duplicate version"
+    case piece = "Add piece", saveCurrent = "Save current rehearsal", load = "Load new exports", revision = "Add revision"
 }
 
 @MainActor
@@ -170,13 +170,7 @@ struct MainView: View {
                     model.pause()
                     chooseScore(for: .revision)
                 }.disabled(model.activeVersion == nil || model.recording.recording)
-                ForEach([ExportAction.add, .duplicate], id: \.self) { action in
-                    Button(action.rawValue + "…") {
-                        model.pause()
-                        exportAction = action
-                        model.importOpen = true
-                    }.disabled((action != .add && model.prepared == nil) || (action == .duplicate && model.currentMusicXML == nil))
-                }
+
             } label: {
                 Text(model.activeVersion?.name ?? "Versions").lineLimit(1)
             }.fixedSize().disabled(model.shortcutsBlocked || [.starting, .loading].contains(model.state))
@@ -339,7 +333,6 @@ private struct ImportExportsView: View {
     @State private var name = ""
     @State private var piece = ScorePiece()
     private var addingPiece: Bool { action == .saveCurrent }
-    private var needsScore: Bool { action != .load && !addingPiece }
     @ObservedObject var model: PerformanceModel
     @State private var midi: URL?
     @State private var wav: URL?
@@ -356,17 +349,13 @@ private struct ImportExportsView: View {
                 Text("A local copy of the exports will be saved with this movement.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            if action != .load {
-                LabeledContent("Version name") { TextField("Version name", text: $name).labelsHidden() }
-            }
-            if action != .duplicate && action != .saveCurrent {
-                if action != .load {
-                    Button(addingPiece ? "Choose export files…" : "Choose all three exports…", action: chooseSet).disabled(model.state == .loading)
-                }
+            if addingPiece {
+                LabeledContent("Revision name") { TextField("Revision name", text: $name).labelsHidden() }
+            } else {
                 fileRow("MIDI timing", url: midi) { chooseMIDI() }
                 fileRow("WAV accompaniment", url: wav) { chooseWAV() }
-                fileRow(needsScore ? "MusicXML score" : "MusicXML score (optional)", url: musicXML) { chooseMusicXML() }
-                if !needsScore, musicXML != nil { Button("Remove MusicXML") { musicXML = nil } }
+                fileRow("MusicXML score (optional)", url: musicXML) { chooseMusicXML() }
+                if musicXML != nil { Button("Remove MusicXML") { musicXML = nil } }
             }
             Text(model.message).font(.caption).foregroundStyle(model.state == .error ? Color.orange : Color.secondary)
                 .textSelection(.enabled).frame(minHeight: 36, alignment: .topLeading)
@@ -374,30 +363,26 @@ private struct ImportExportsView: View {
                 Button("Cancel") { model.importOpen = false }.keyboardShortcut(.cancelAction).disabled(model.state == .loading)
                 Spacer()
                 if model.state == .loading { ProgressView().controlSize(.small) }
-                Button(addingPiece ? "Save piece" : action == .load ? "Load" : "Save version") {
+                Button(addingPiece ? "Save piece" : "Load") {
                     guard let midi, let wav else { return }
                     if action == .load { model.load(midi: midi, wav: wav, musicXML: musicXML, scoreIdentity: musicXML) }
-                    else if addingPiece {
+                    else {
                         model.addPiece(piece, versionName: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                       midi: midi, wav: wav, musicXML: musicXML, savingCurrent: action == .saveCurrent)
+                                       midi: midi, wav: wav, musicXML: musicXML, savingCurrent: true)
                     }
-                    else { model.addVersion(name: name.trimmingCharacters(in: .whitespacesAndNewlines), midi: midi, wav: wav, musicXML: musicXML, inherit: action != .add) }
                 }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(!validPair || (needsScore && musicXML == nil) || (action != .load && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || (addingPiece && !piece.isNamed) || model.state == .loading)
+                    .disabled(!validPair || (action != .load && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || (addingPiece && !piece.isNamed) || model.state == .loading)
             }
         }
         .padding(26).frame(width: 570)
         .interactiveDismissDisabled(model.state == .loading)
         .onAppear {
-            if action == .load || action == .duplicate || action == .saveCurrent {
-                midi = model.midiURL; wav = model.wavURL; musicXML = model.currentMusicXML
-            }
+            midi = model.midiURL; wav = model.wavURL; musicXML = model.currentMusicXML
             if addingPiece {
                 name = "Original"
-                if action == .saveCurrent { suggestPieceDetails() }
+                piece = ScorePiece.suggested(for: musicXML, fallback: midi)
             }
-            if action == .duplicate { name = (model.activeVersion?.name ?? "Rehearsal") + " copy" }
         }
     }
     private func fileRow(_ title: String, url: URL?, action: @escaping () -> Void) -> some View {
@@ -411,35 +396,6 @@ private struct ImportExportsView: View {
             Button("Choose…", action: action).disabled(model.state == .loading)
         }.padding(14).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
     }
-    private func chooseSet() {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        let extensions = ["mid", "midi", "wav", "musicxml", "xml"]
-        panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
-        panel.message = addingPiece ? "Select one MIDI and one WAV, with optional matching MusicXML." : "Select the MIDI, WAV, and MusicXML from one export."
-        guard panel.runModal() == .OK else { return }
-        func file(_ extensions: [String]) -> URL? {
-            panel.urls.first { extensions.contains($0.pathExtension.lowercased()) }
-        }
-        let score = file(["musicxml", "xml"])
-        guard let timing = file(["mid", "midi"]), let audio = file(["wav"]),
-              panel.urls.count == (score == nil ? 2 : 3), !needsScore || score != nil else {
-            model.message = panel.message
-            return
-        }
-        midi = timing; wav = audio; musicXML = score
-        if addingPiece { suggestPieceDetails() }
-        else if name.isEmpty { name = timing.deletingPathExtension().lastPathComponent }
-    }
-
-    private func suggestPieceDetails() {
-        let suggested = ScorePiece.suggested(for: musicXML, fallback: midi)
-        if piece.title.isEmpty { piece.title = suggested.title }
-        if piece.composer.isEmpty { piece.composer = suggested.composer }
-        if piece.movement.isEmpty { piece.movement = suggested.movement }
-    }
-
     private func chooseMIDI() {
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [UTType(filenameExtension: "mid") ?? .data, UTType(filenameExtension: "midi") ?? .data]
@@ -450,7 +406,7 @@ private struct ImportExportsView: View {
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [UTType(filenameExtension: "musicxml") ?? .xml, .xml]
         panel.prompt = "Choose matching MusicXML"
-        if panel.runModal() == .OK { musicXML = panel.url; if addingPiece { suggestPieceDetails() } }
+        if panel.runModal() == .OK { musicXML = panel.url }
     }
     private func chooseWAV() {
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
