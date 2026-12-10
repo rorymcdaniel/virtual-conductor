@@ -115,9 +115,22 @@ final class TakeReviewTests: XCTestCase {
         }
     }
 
+    private func tupletScore() throws -> (notation: MusicXMLScore, midi: MIDIFile) {
+        let fullBars = (1...21).map {
+            "<measure number=\"\($0)\"><note><rest/><duration>21</duration></note></measure>"
+        }.joined()
+        let xml = """
+            <score-partwise><part id="S"><measure number="0" implicit="yes">
+            <attributes><divisions>7</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+            <note><rest/><duration>2</duration></note></measure>\(fullBars)
+            <measure number="22"><note><rest/><duration>19</duration></note></measure></part></score-partwise>
+            """
+        let notation = try MusicXMLScore(data: Data(xml.utf8))
+        return (notation, try FollowingFixture.midi(quarters: 66).usingWrittenBars(notation.barMap))
+    }
+
     func testFractionalPickupCanStartARecordingAtItsActualOpening() throws {
-        let score = try FollowingFixture.midi(quarters: 66)
-            .usingWrittenBars(WrittenBarMap(meter: .sixEight, pickupQuarters: 2.0 / 7, firstMeasure: 0))
+        let score = try tupletScore().midi
         let model = RecordingModel(audio: PerformanceAudio(), library: TakeLibrary(root: root()))
         model.setScore(score, fingerprint: "tuplet")
         XCTAssertEqual(model.startBeat, 6 + 3.0 / 7, accuracy: 1e-12)
@@ -129,8 +142,7 @@ final class TakeReviewTests: XCTestCase {
 
     func testRoundedTupletBarlinesAgreeInRehearsalClicksAndReopenedTake() async throws {
         let directory = root(); defer { try? FileManager.default.removeItem(at: directory) }
-        let score = try FollowingFixture.midi(quarters: 66)
-            .usingWrittenBars(WrittenBarMap(meter: .sixEight, pickupQuarters: 2.0 / 7, firstMeasure: 0))
+        let (notation, score) = try tupletScore()
         let timing = try PerformanceTiming(midi: score, preparatoryMeasures: 0,
             patternEdits: .init(openingOverride: .two, changes: [17: .six, 21: .two]))
         let q17 = 23177.0 / 480, q21 = 28937.0 / 480
@@ -143,6 +155,11 @@ final class TakeReviewTests: XCTestCase {
         let reopened = RecordingModel(audio: PerformanceAudio(), library: library)
         reopened.setScore(score, fingerprint: "tuplet")
         for (measure, q, pattern) in [(17, q17, ConductingPattern.six), (21, q21, .two)] {
+            let savedScore = try XCTUnwrap(reopened.reviewTiming?.midi)
+            XCTAssertEqual(savedScore.quarter(atWrittenMeasure: measure, beat: 1), q)
+            let cue = try XCTUnwrap(savedScore.barMap.cueQuarter(measure: measure, beat: 1, endQuarter: savedScore.endQuarter))
+            XCTAssertEqual(cue, notation.measures[measure].startQuarter)
+            XCTAssertNotEqual(cue, q)
             let time = timing.performanceTime(scoreSeconds: score.seconds(atQuarter: q))
             XCTAssertEqual(timing.clicks.filter { $0.quarter == q }.map(\.beat), [0])
             XCTAssertEqual(timing.position(time.nextDown).measure, measure - 1)
