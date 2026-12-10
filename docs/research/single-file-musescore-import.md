@@ -9,6 +9,8 @@
 - Keep the selected part’s notes and timing in the MIDI and MusicXML used for following and entrance cues. The source score stays available for normal playback and editing.
 - If the selected part cannot be identified for muting or the accompaniment render fails, explain the problem and keep the import out of the library until preparation succeeds.
 
+After saving edits in MuseScore, choose **Add revision…** and select the updated `.mscz`. Reuse the previous solo part when it can be identified reliably. Otherwise, ask the performer to select it again before rendering. Prepare the new revision with its own accompaniment and keep the previous revision playable. Saving the score in MuseScore alone does not update the rehearsal.
+
 **Acceptance check.** Import a score with an audible solo horn and a separate orchestral horn part. At an exposed solo entrance, listen for the absence of the recorded solo attack and check that the conductor still expects the live entrance at the written beat. At the orchestral horn’s entrance, confirm that it is audible at its saved level. Reopen the piece from the library and check the same passage.
 
 Also import a solo violin staff containing double stops. Verify import succeeds without a warning about multiple players, both pitches are absent from the WAV, and both are retained in the score reference.
@@ -31,7 +33,6 @@ On December 10, 2026, a synthetic export check on the installed MuseScore Studio
 
 | Option | What the musician gains | Work and tradeoffs |
 | --- | --- | --- |
-| Remember the source for future revisions | Reopen prepared music immediately, then explicitly refresh from the saved score after an edit. Earlier rehearsals can remain available as revisions. | Additional work to retain source identity, handle files being moved, detect changes, and ensure settings tied to particular measures still fit the new music. |
 | Use a bundled score reader and synthesizer | A machine could import a score without a separate MuseScore installation. | Largest change. Community WebAssembly ports can generate MusicXML, MIDI and WAV, with SF2/SF3 SoundFonts for audio. A compatible MuseScore 4 fork and a bundled sound library would need validation. Playback would have a different sound path from the user's local MuseSounds and VSTs. |
 
 The agreed import workflow can build on [the existing exporter](../../Sources/VirtualConductor/MuseScoreLink.swift), [the library workflow](../../Sources/VirtualConductor/ScoreLibraryView.swift) and [the tempo-transfer tool](../../Scripts/transfer-performance-tempo.py). For the alternative renderer, see the [webmscore project](https://github.com/LibreScore/webmscore) and [MuseScore 4 port](https://github.com/crespinl/webmscore). MuseScore documents how sounds and effects depend on the installed instruments and plugins. [MuseSounds](https://handbook.musescore.org/sound-and-playback/musesounds) · [VST instruments and mixer settings](https://handbook.musescore.org/sound-and-playback/working-with-vst-and-vsti)
