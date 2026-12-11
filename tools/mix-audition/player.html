@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recital mix audition</title>
+<style>
+:root{color-scheme:dark;--bg:#161b19;--panel:#222925;--line:#414a42;--muted:#bdc5bb;--ink:#f5f2e7;--gold:#ecd293;--green:#b7d7bd;font:16px "DM Sans",-apple-system,BlinkMacSystemFont,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}main{max-width:1050px;margin:auto;padding:clamp(22px,5vw,65px) 24px}header{border-bottom:1px solid var(--line);padding-bottom:26px}h1,h2,p{margin:0}h1{font:normal clamp(38px,6vw,68px)/1.03 "Baskerville","Times New Roman",serif;letter-spacing:-.04em}header p{color:var(--muted);margin-top:11px}.layout{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2.4fr);gap:clamp(18px,3vw,42px);margin-top:30px}h2,.label{font:600 12px/1.4 -apple-system,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}button,input{font:inherit}button{cursor:pointer;color:var(--ink);border:1px solid var(--line);background:transparent;border-radius:7px;padding:10px 14px}button:hover{border-color:var(--green)}button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:3px}button:disabled{opacity:.65;cursor:wait}button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#23251e}#passages{display:grid;gap:6px;margin-top:12px}.passage{text-align:left;padding:12px 14px;display:grid;gap:5px;border-color:transparent}.passage small,.ticks,.times,output{font-family:ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}.passage small{font-size:12px;color:var(--muted)}.passage[aria-current=true]{color:var(--gold);background:#30372f;border-color:#5a6354}article{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:clamp(16px,3vw,30px)}h3{font:normal clamp(26px,4vw,38px)/1.1 Baskerville,Georgia,serif;margin:7px 0 20px}.wave{height:76px;position:relative;border:1px solid var(--line);border-radius:6px;background:#1c221f;overflow:hidden}.wave canvas,.wave input{width:100%;height:100%;position:absolute;inset:0;margin:0}.wave input{opacity:0;cursor:pointer}.wave:focus-within{outline:2px solid var(--gold)}.times,.ticks{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:7px}.transport,.choices,.presets{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.transport{margin:16px 0 24px;justify-content:space-between}.transport button{background:var(--green);color:#1b251e;border:0;min-width:96px;font-weight:650}.transport label{color:var(--muted);font-size:14px}.transport input{accent-color:var(--green);width:16px;height:16px;vertical-align:middle}.mixer{border-top:1px solid var(--line);padding-top:20px}.fader-title{display:flex;align-items:baseline;justify-content:space-between;gap:12px}output{font-size:clamp(26px,4vw,40px);letter-spacing:-.07em;color:var(--gold)}#gain{width:100%;height:22px;accent-color:var(--gold);margin:14px 0 0}.presets{margin:14px 0 22px;gap:6px}.presets button{font-size:13px;padding:6px 10px}.choices button{flex:1;min-width:110px}.hint{font-size:14px;line-height:1.5;color:var(--muted);margin-top:16px}#status{color:var(--gold);font-size:14px;margin-top:8px}#status:empty{display:none}[hidden]{display:none!important}@media(max-width:720px){main{padding:22px 14px}.layout{grid-template-columns:1fr;gap:18px;margin-top:18px}#passages{grid-template-columns:repeat(2,minmax(0,1fr))}.passage{padding:8px;font-size:14px}.wave{height:58px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Recital mix audition</h1><p id="sessionTitle"></p></header>
+<div class="layout">
+<nav aria-label="Passages"><h2>Passages</h2><div id="passages"></div></nav>
+<article aria-labelledby="heading">
+<div class="label" id="source"></div><h3 id="heading"></h3>
+<div class="wave"><canvas id="wave" aria-hidden="true"></canvas><input type="range" id="seek" min="0" step=".05" value="0" aria-label="Playback position"></div>
+<div class="times"><span id="now"></span><span id="end"></span></div>
+<div class="transport"><button id="play">Play</button><label><input id="repeat" type="checkbox" checked> Loop passage</label></div>
+<div class="mixer">
+<div id="balance">
+<div class="fader-title"><label class="label" for="gain">Horn level</label><output id="level" for="gain"></output></div>
+<input id="gain" type="range" min="-30" max="0" step=".5" value="-3">
+<div class="ticks"><span>−30 dB</span><span>0 dB</span></div><div id="presets" class="presets"></div>
+<div class="choices"><button id="original">Original · 0 dB</button><button id="adjusted">Adjusted</button></div>
+<p class="hint">Compare at the same spot while the passage plays. The horn is estimated from the mono recording and the orchestra render. Deeper cuts can leave horn traces or soften orchestral detail.</p>
+</div>
+<div id="width" hidden><h2>Orchestra width</h2><div class="choices" style="margin-top:14px"><button id="mono">Mono</button><button id="stereo">Stereo</button></div>
+<p class="hint">Headphones recommended. This is the original orchestra render played on its own, matched for average power in mono and stereo. The December 10 Zoom recording contains only mono audio.</p></div>
+<div role="status" id="status"></div>
+</div></article></div></main>
+<script id="data" type="application/json"><!--SESSION--></script>
+<script>
+'use strict';
+const session = JSON.parse(document.querySelector('#data').textContent);
+const $ = id => document.getElementById(id);
+const clock = s => Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0');
+const db = x => (x < 0 ? '−'+Math.abs(x) : String(x))+' dB';
+let index=0, offset=0, started=0, audio, source, gains=[], nodes=[], pending=false, generation=0;
+let edited=false, wide=false, requestedDB=-3;
+const cache = new Map();
+const current = () => session.passages[index];
+$('sessionTitle').textContent=session.title;
+for (const [i,p] of session.passages.entries()) {
+  const button=document.createElement('button'); button.className='passage';
+  const name=document.createElement('span'); name.textContent=p.name;
+  const time=document.createElement('small');
+  time.textContent=p.stereo ? 'Orchestra render' : clock(p.start)+' – '+clock(p.end);
+  button.append(name,time); button.onclick=()=>select(i);
+  $('passages').append(button);
+}
+for(const value of [-24,-18,-12,-9,-6,-3]){
+  const button=document.createElement('button');
+  button.textContent=db(value); button.onclick=()=>setLevel(value);
+  $('presets').append(button);
+}
+function position(){
+  if(!source) return offset;
+  const t=offset+Math.max(0,audio.currentTime-started);
+  return source.loop ? t%source.buffer.duration : Math.min(t,source.buffer.duration);
+}
+function stop(){
+  generation++; pending=false;
+  if(source){source.onended=null;source.stop();source=null}
+  for(const node of nodes)node.disconnect();
+  nodes=[];gains=[]; $('play').disabled=false; $('play').textContent='Play';
+}
+function select(i){
+  if(i===index && $('heading').textContent) return;
+  const playing=Boolean(source)||pending;
+  stop();offset=0;index=i;
+  const p=current(); $('heading').textContent=p.name;
+  $('source').textContent=p.stereo?'Stereo comparison':'Zoom recording';
+  $('seek').max=p.end-p.start; $('end').textContent=clock(p.end);
+  $('balance').hidden=p.stereo; $('width').hidden=!p.stereo;
+  [...$('passages').children].forEach((b,n)=>b.setAttribute('aria-current',n===i));
+  $('status').textContent=''; setMix();draw(); if(playing)start();
+}
+function setLevel(v){requestedDB=Number(v);edited=true;setMix()}
+function setMix(){
+  $('gain').value=requestedDB; $('level').textContent=db(requestedDB);
+  $('gain').setAttribute('aria-valuetext',db(requestedDB));
+  $('adjusted').textContent='Adjusted · '+db(requestedDB);
+  for(const [id,on] of [['original',!edited],['adjusted',edited],['mono',!wide],['stereo',wide]])
+    $(id).setAttribute('aria-pressed',on);
+  const horn=edited ? 10**(requestedDB/20) : 1;
+  const norm=wide?current().match:1;
+  const values=current().stereo?[norm,wide?norm:0,norm,wide?-norm:0]:[horn,1-horn,horn,1-horn];
+  gains.forEach((g,i)=>{
+    const param=g.gain;
+    if(source)param.setTargetAtTime(values[i],audio.currentTime,.009);
+    else param.value=values[i];
+  });
+}
+async function decoded(i){
+  if(!cache.has(i)){
+    const bytes=Uint8Array.from(atob(session.passages[i].audio),c=>c.charCodeAt(0));
+    cache.set(i,audio.decodeAudioData(bytes.buffer).catch(e=>{cache.delete(i);throw e}));
+  }
+  return cache.get(i);
+}
+async function start(){
+  if(source||pending)return;
+  const ticket=++generation, selected=index;
+  pending=true; $('play').disabled=true; $('play').textContent='Loading…';
+  try{
+    audio ??= new AudioContext();
+    await audio.resume(); const buffer=await decoded(selected);
+    if(ticket!==generation)return;
+    const player=audio.createBufferSource(), split=audio.createChannelSplitter(2), merge=audio.createChannelMerger(2);
+    player.buffer=buffer;player.loop=$('repeat').checked;player.connect(split); merge.connect(audio.destination);
+    nodes=[player,split,merge];
+    for(let out=0;out<2;out++)for(let ch=0;ch<2;ch++){
+      const g=audio.createGain();split.connect(g,ch);g.connect(merge,0,out);gains.push(g);nodes.push(g);
+    }
+    setMix();source=player;
+    if(offset>=buffer.duration-.01)offset=0;
+    started=audio.currentTime;player.start(started,offset);
+    player.onended=()=>{if(source===player){stop();offset=0;draw()}};
+    $('play').textContent='Pause'; $('status').textContent='';
+  }catch(e){if(ticket===generation){stop();$('status').textContent='Audio could not start. Try opening this file in Safari or Chrome and press Play again.'}}
+  finally{if(ticket===generation){pending=false;$('play').disabled=false}}
+}
+$('play').onclick=()=>{if(source){offset=position();stop();draw()}else start()};
+$('original').onclick=()=>{edited=false;setMix()};$('adjusted').onclick=()=>{edited=true;setMix()};
+$('mono').onclick=()=>{wide=false;setMix()};$('stereo').onclick=()=>{wide=true;setMix()};
+$('gain').oninput=e=>setLevel(e.target.value);
+$('repeat').onchange=()=>{if(source){offset=position();stop();start()}};
+$('seek').oninput=e=>{
+  const resume=Boolean(source)||pending;stop();offset=Number(e.target.value);draw();if(resume)start();
+};
+function draw(){
+  const p=current(),pos=position(),duration=p.end-p.start;
+  $('seek').value=pos; $('now').textContent=clock(p.start+pos);
+  $('seek').setAttribute('aria-valuetext',$('now').textContent);
+  const c=$('wave'), w=Math.round(c.clientWidth*devicePixelRatio),h=Math.round(c.clientHeight*devicePixelRatio);
+  if(c.width!==w||c.height!==h){c.width=w;c.height=h}
+  const ctx=c.getContext('2d');ctx.clearRect(0,0,w,h);
+  const bars=p.waveform, peak=Math.max(...bars,.001), cursor=pos/duration*w;
+  bars.forEach((v,i)=>{
+    const x=w*i/bars.length, bar=Math.max(2,Math.sqrt(v/peak)*h*.8);
+    ctx.fillStyle=x<cursor?'#ecd293':'#9ebaa4';
+    ctx.fillRect(x,(h-bar)/2,Math.max(1,w/bars.length*.62),bar);
+  });
+  ctx.fillStyle='#f8eed4';ctx.fillRect(Math.min(cursor,w-2),0,2,h);
+}
+select(0);window.addEventListener('resize',draw);
+setInterval(()=>{if(source)draw()},65);
+</script></body></html>
