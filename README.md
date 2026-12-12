@@ -19,6 +19,10 @@ Virtual Conductor opens on a shelf of saved movements. Choose **Add piece…**, 
 
 Use **Score library** (⌘L) at the stand to browse. Opening the shelf pauses playback. **Return to conductor** keeps the current position. Selecting a cover prepares the movement for an explicit Start. The Versions menu and previous-version shortcut apply to the current movement.
 
+Choose **Setlists → New setlist** to name a practice order. Click pieces to add them, including repeats. Drag entries to reorder them. **Save setlist** keeps the order on this Mac. Editing or deleting a setlist leaves its pieces and recordings intact.
+
+**Start setlist** prepares the first piece. Select any other row to begin there. Each piece opens its last used revision. **Previous** and **Next** prepare the adjacent piece and wait for Start. **Setlist overview** pauses playback and highlights your place. Choose **Return** to keep your position. Opening a cover from **Pieces** leaves the setlist.
+
 After upgrading, choose **File versions…** to group existing named versions under a movement. Check the versions that belong together. This reuses their files and settings. You can also open an unfiled version directly, or use **Save current rehearsal…** on the shelf after loading loose exports. If a saved file goes missing, selecting its cover offers to restore the original export from a folder.
 
 For the integrated **play → listen → keep** workflow, choose **MuseScore rehearsal…**. See [MuseScore setup and testing status](docs/musescore-rehearsal.md). The first version automates preparation, renders your timing for listening, and applies kept timing to the open MuseScore score with Undo.

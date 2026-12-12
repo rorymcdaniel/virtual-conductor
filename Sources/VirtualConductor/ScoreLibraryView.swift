@@ -13,7 +13,7 @@ struct PieceFields: View {
     }
 }
 
-private struct ScoreCover: View {
+struct ScoreCover: View {
     let piece: ScorePiece
     private var background: Color {
         switch piece.cover {
@@ -71,7 +71,6 @@ private struct ScoreCover: View {
     let addPiece: (Bool) -> Void
     @State private var query = ""
     @State private var filing: RehearsalVersion?
-    @State private var missing: RehearsalVersion?
     @State private var editing: ScorePiece?
     @State private var suggestedCover: ScorePiece?
     private let paper = Color(red: 0.97, green: 0.96, blue: 0.93)
@@ -83,59 +82,71 @@ private struct ScoreCover: View {
             HStack {
                 Label("Virtual Conductor", systemImage: "music.quarternote.3").font(.headline)
                 Spacer()
+                Picker("Library section", selection: $model.showingSetlists) {
+                    Text("Pieces").tag(false)
+                    Text("Setlists").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 230)
+                Spacer()
                 Button(model.prepared == nil ? "Open conductor" : "Return to conductor") {
                     model.libraryOpen = false
                 }
             }
             .padding(.horizontal, 32).padding(.vertical, 14)
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Score library").font(.custom("Baskerville", size: 44, relativeTo: .largeTitle))
-                            Text("\(model.library.pieces.count) saved \(model.library.pieces.count == 1 ? "piece" : "pieces") on this Mac")
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        TextField("Find a piece…", text: $query)
-                            .textFieldStyle(.roundedBorder).frame(width: 205).accessibilityLabel("Find a piece")
-                        Button { addPiece(false) } label: { Label("Add piece…", systemImage: "plus") }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    if model.state == .loading { ProgressView("Preparing rehearsal…").controlSize(.small) }
-                    if let error = model.libraryError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-                    if model.prepared != nil && model.activeVersion == nil {
-                        HStack {
-                            Text(model.midiURL?.lastPathComponent ?? "Current rehearsal").lineLimit(1)
-                            Spacer()
-                            Button("Save current rehearsal…") { addPiece(true) }
-                        }
-                    }
-                    shelf
-                    let unfiled = model.unfiledVersions.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
-                    if !unfiled.isEmpty {
-                        Divider()
-                        Text("Unfiled versions").font(.title3.bold())
-                        VStack(spacing: 0) {
-                            ForEach(unfiled) { version in
-                                HStack {
-                                    Image(systemName: "music.note.list").foregroundStyle(.secondary)
-                                    Button(version.name) { open(version) }.buttonStyle(.plain)
-                                    Spacer()
-                                    Button("File under a piece…") { filing = version }
-                                }.padding(.vertical, 8)
-                                Divider()
-                            }
-                        }
-                    }
-                }
-                .padding(32)
-            }
+            if model.showingSetlists {
+                SetlistsView(model: model)
+            } else { pieces }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(paper).foregroundStyle(ink).tint(ink).colorScheme(.light)
         .disabled(model.state == .loading)
+        .sheet(item: $model.missingVersion) { version in repair(version) }
+    }
+
+    private var pieces: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Score library").font(.custom("Baskerville", size: 44, relativeTo: .largeTitle))
+                        Text("\(model.library.pieces.count) saved \(model.library.pieces.count == 1 ? "piece" : "pieces") on this Mac")
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    TextField("Find a piece…", text: $query)
+                        .textFieldStyle(.roundedBorder).frame(width: 205).accessibilityLabel("Find a piece")
+                    Button { addPiece(false) } label: { Label("Add piece…", systemImage: "plus") }
+                        .buttonStyle(.borderedProminent)
+                }
+                if model.state == .loading { ProgressView("Preparing rehearsal…").controlSize(.small) }
+                if let error = model.libraryError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+                if model.prepared != nil && model.activeVersion == nil {
+                    HStack {
+                        Text(model.midiURL?.lastPathComponent ?? "Current rehearsal").lineLimit(1)
+                        Spacer()
+                        Button("Save current rehearsal…") { addPiece(true) }
+                    }
+                }
+                shelf
+                let unfiled = model.unfiledVersions.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+                if !unfiled.isEmpty {
+                    Divider()
+                    Text("Unfiled versions").font(.title3.bold())
+                    VStack(spacing: 0) {
+                        ForEach(unfiled) { version in
+                            HStack {
+                                Image(systemName: "music.note.list").foregroundStyle(.secondary)
+                                Button(version.name) { open(version) }.buttonStyle(.plain)
+                                Spacer()
+                                Button("File under a piece…") { filing = version }
+                            }.padding(.vertical, 8)
+                            Divider()
+                        }
+                    }
+                }
+            }
+            .padding(32)
+        }
         .task(id: lastVersion?.id) {
             if let version = lastVersion, model.library.pieces.isEmpty {
                 suggestedCover = ScorePiece.suggested(for: version.musicXML, fallback: version.midi)
@@ -143,25 +154,26 @@ private struct ScoreCover: View {
         }
         .sheet(item: $filing) { version in FileVersionsView(model: model, version: version) }
         .sheet(item: $editing) { piece in EditPieceView(model: model, piece: piece) }
-        .sheet(item: $missing) { version in
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Restore missing exports").font(.title2.bold())
-                Text("Choose the folder containing the original files for \(version.name).")
-                ForEach(version.missingExports, id: \.self) { Text($0.lastPathComponent).font(.body.monospaced()) }
-                HStack {
-                    Button("Cancel") { missing = nil }.keyboardShortcut(.cancelAction)
-                    Spacer()
-                    Button("Choose folder…") {
-                        let panel = NSOpenPanel()
-                        panel.canChooseDirectories = true; panel.canChooseFiles = false
-                        if panel.runModal() == .OK, let folder = panel.url {
-                            missing = nil
-                            model.openFromLibrary(version, repairFrom: folder)
-                        }
-                    }.keyboardShortcut(.defaultAction)
-                }
-            }.padding(24).frame(minWidth: 450)
-        }
+    }
+
+    private func repair(_ version: RehearsalVersion) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Restore missing exports").font(.title2.bold())
+            Text("Choose the folder containing the original files for \(version.name).")
+            ForEach(version.missingExports, id: \.self) { Text($0.lastPathComponent).font(.body.monospaced()) }
+            HStack {
+                Button("Cancel") { model.missingVersion = nil }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Choose folder…") {
+                    let panel = NSOpenPanel()
+                    panel.canChooseDirectories = true; panel.canChooseFiles = false
+                    if panel.runModal() == .OK, let folder = panel.url {
+                        model.missingVersion = nil
+                        model.openFromLibrary(version, repairFrom: folder, entryID: model.repairEntryID)
+                    }
+                }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(24).frame(minWidth: 450)
     }
 
     @ViewBuilder private var shelf: some View {
@@ -220,7 +232,7 @@ private struct ScoreCover: View {
     }
 
     private func open(_ version: RehearsalVersion) {
-        if version.missingExports.isEmpty { model.openFromLibrary(version) } else { missing = version }
+        if version.missingExports.isEmpty { model.openFromLibrary(version) } else { model.repairEntryID = nil; model.missingVersion = version }
     }
 }
 

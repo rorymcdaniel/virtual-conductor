@@ -93,6 +93,9 @@ struct MainView: View {
 
     private var conductor: some View {
         VStack(spacing: 0) {
+            if let list = model.activeSetlist, let index = model.activeIndex {
+                SetlistBar(model: model, list: list, index: index)
+            }
             if !model.clean { header }
             if model.state == .ready, let timing = model.prepared?.timing, timing.midi.barMap.meter == .sixEight {
                 let number = timing.pattern(atQuarter: 0).pulseCount
