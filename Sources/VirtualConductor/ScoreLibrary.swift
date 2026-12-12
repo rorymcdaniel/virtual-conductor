@@ -20,6 +20,7 @@ struct ScorePiece: Codable, Identifiable, Equatable {
 /// is read on first use so existing snapshots keep their identities and paths.
 struct ScoreLibrary: Codable {
     var pieces: [ScorePiece] = []
+    var setlists: [Setlist] = []
     var versions: [RehearsalVersion] = []
 
     func piece(for version: RehearsalVersion?) -> ScorePiece? {
@@ -91,5 +92,29 @@ private final class ScoreHeader: NSObject, XMLParserDelegate {
         default: piece.composer = text
         }
         field = nil
+    }
+}
+
+struct Setlist: Identifiable, Codable, Equatable {
+    struct Entry: Identifiable, Codable, Equatable {
+        var id = UUID()
+        let pieceID: UUID
+    }
+
+    var id = UUID()
+    var name: String
+    var entries: [Entry] = []
+}
+
+extension ScoreLibrary {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        pieces = try values.decode([ScorePiece].self, forKey: .pieces)
+        versions = try values.decode([RehearsalVersion].self, forKey: .versions)
+        setlists = try values.decodeIfPresent([Setlist].self, forKey: .setlists) ?? []
+    }
+
+    func piece(for entry: Setlist.Entry) -> ScorePiece? {
+        pieces.first { $0.id == entry.pieceID }
     }
 }

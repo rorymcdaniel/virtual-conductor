@@ -201,9 +201,84 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         !shortcutsBlocked && !recording.recording && state != .starting && state != .loading
     }
 
+    @Published var showingSetlists = false
+    @Published var selectedSetlistID: UUID?
+    @Published private(set) var activeEntryID: UUID?
+
+    func saveSetlist(_ list: Setlist) -> Bool {
+        var list = list
+        list.name = list.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !list.name.isEmpty, !list.entries.isEmpty else { return false }
+        var updated = library
+        if let index = updated.setlists.firstIndex(where: { $0.id == list.id }) {
+            updated.setlists[index] = list
+        } else {
+            updated.setlists.append(list)
+        }
+        do {
+            try publish(updated)
+            selectedSetlistID = list.id
+            libraryError = nil
+            return true
+        } catch { libraryError = error.localizedDescription; return false }
+    }
+
+    func deleteSetlist(_ list: Setlist) {
+        var updated = library
+        updated.setlists.removeAll { $0.id == list.id }
+        do {
+            try publish(updated)
+            selectedSetlistID = updated.setlists.first?.id
+        } catch { libraryError = error.localizedDescription }
+    }
+
+    var activeSetlist: Setlist? {
+        guard let activeEntryID else { return nil }
+        return library.setlists.first { list in
+            list.entries.contains { $0.id == activeEntryID && $0.pieceID == activePiece?.id }
+        }
+    }
+
+    var activeIndex: Int? {
+        activeSetlist?.entries.firstIndex { $0.id == activeEntryID }
+    }
+
+    func showOverview() {
+        guard canBrowseLibrary, let list = activeSetlist else { return }
+        browseLibrary()
+        selectedSetlistID = list.id
+        showingSetlists = true
+    }
+
+    func moveInSetlist(_ step: Int) {
+        guard canBrowseLibrary, let list = activeSetlist, let index = activeIndex,
+              list.entries.indices.contains(index + step) else { return }
+        pause()
+        openEntry(list.entries[index + step])
+    }
+
+    @Published var missingVersion: RehearsalVersion?
+    var repairEntryID: UUID?
+
+    func openEntry(_ entry: Setlist.Entry) {
+        guard let piece = library.piece(for: entry), let version = library.preferredVersion(in: piece) else {
+            showOverview()
+            libraryError = "This piece has no saved revision."
+            return
+        }
+        if !version.missingExports.isEmpty {
+            showOverview()
+            repairEntryID = entry.id
+            missingVersion = version
+            return
+        }
+        openFromLibrary(version, entryID: entry.id)
+    }
+
     func browseLibrary() {
         guard canBrowseLibrary else { return }
         pause()
+        showingSetlists = false
         libraryOpen = true
     }
 
@@ -253,16 +328,17 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         } catch { libraryError = error.localizedDescription; return false }
     }
 
-    func openFromLibrary(_ version: RehearsalVersion, repairFrom folder: URL? = nil) {
+    func openFromLibrary(_ version: RehearsalVersion, repairFrom folder: URL? = nil, entryID: UUID? = nil) {
         guard !recording.recording, state != .loading, state != .starting else { return }
         if version == activeVersion, prepared != nil, folder == nil, version.missingExports.isEmpty {
             reset()
+            activeEntryID = entryID
             libraryError = nil
             libraryOpen = false
             return
         }
         load(midi: version.midi, wav: version.wav, musicXML: version.musicXML,
-             version: version, fromLibrary: true, repairFolder: folder)
+             version: version, fromLibrary: true, repairFolder: folder, entryID: entryID)
     }
 
     func addPiece(_ piece: ScorePiece, versionName: String, midi: URL, wav: URL, musicXML: URL?, savingCurrent: Bool) {
@@ -370,7 +446,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
               preservingTake: Bool = false, linked: Bool = false, version requestedVersion: RehearsalVersion? = nil,
               newVersionName: String? = nil, inherit: Bool = false, migrating: Bool = false,
               newPiece: ScorePiece? = nil, fromLibrary: Bool = false, repairFolder: URL? = nil,
-              importedSolo: ImportedSolo? = nil) -> Task<Void, Never>? {
+              importedSolo: ImportedSolo? = nil, entryID: UUID? = nil) -> Task<Void, Never>? {
         guard recording.preserveCurrentTake() else {
             message = recording.saveMessage
             if libraryOpen { libraryError = message }
@@ -537,12 +613,14 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 }
                 if creating || updated.pieces != library.pieces { try publish(updated) }
                 published = true
-                if updated.piece(for: version)?.id != updated.piece(for: activeVersion)?.id {
+                let changedPiece = updated.piece(for: version)?.id != updated.piece(for: activeVersion)?.id
+                if changedPiece {
                     previousVersion = nil
                 } else if version != activeVersion {
                     previousVersion = activeVersion
                 }
                 if isVersion { museScore.disconnect() }
+                if changedPiece || (fromLibrary && newVersionName == nil) { activeEntryID = entryID }
                 activeVersion = version
                 remember(new.timing.startMeasure, "startMeasure")
                 remember(result.fingerprint, "midiFingerprint")

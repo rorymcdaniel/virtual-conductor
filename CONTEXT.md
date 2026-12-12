@@ -4,6 +4,9 @@ Virtual Conductor supports playing a solo part with accompaniment.
 
 ## Language
 
+**Setlist**:
+A named practice order of pieces from the score library. A piece can appear more than once and uses its most recently selected revision.
+
 **Revision**:
 A named, separately playable rehearsal setup for a piece, with its own accompaniment, solo part and cues. Different revisions can use the same score.
 
