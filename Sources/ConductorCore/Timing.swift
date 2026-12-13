@@ -34,6 +34,7 @@ public struct PerformanceTiming: Sendable {
     private let openingPattern: ConductingPattern
     private let patternChanges: [(quarter: Double, pattern: ConductingPattern)]
     private let preparationStartSeconds: Double
+    private let gridUnit: Double
     private let firstBeatQuarter: Double
 
     public init(midi: MIDIFile, preparatoryMeasures: Int, startMeasure selectedMeasure: Int? = nil,
@@ -43,13 +44,17 @@ public struct PerformanceTiming: Sendable {
         let startMeasure = selectedMeasure ?? range.lowerBound
         guard range.contains(startMeasure) else { throw MusicalError("Choose a start measure from \(range.lowerBound) to \(range.upperBound).") }
         guard patternEdits == patternEdits.carried(to: midi) else {
-            throw MusicalError("Choose In 2 or In 6 at a written 6/8 measure in this score.")
+            throw MusicalError("Choose a conducting pattern that fits the written meter.")
         }
         let bars = midi.playbackBars
         self.playbackBars = bars
         self.patternEdits = patternEdits
         openingPattern = patternEdits.openingOverride ?? midi.openingConductingPattern
-        patternChanges = patternEdits.changes.sorted { $0.key < $1.key }.map {
+        var patterns = patternEdits.changes
+        for change in bars.changes where patterns[change.measure] == nil {
+            patterns[change.measure] = midi.defaultPattern(for: change.meter, at: change.quarter)
+        }
+        patternChanges = patterns.sorted { $0.key < $1.key }.map {
             (bars.startQuarter(of: $0.key), $0.value)
         }
         self.midi = midi
@@ -61,15 +66,17 @@ public struct PerformanceTiming: Sendable {
         // Count the preceding written measures, including a shortened pickup.
         // A count-in extending before the score uses full nominal bars.
         let firstMeasure = startMeasure - preparatoryMeasures
-        preparationStartQuarter = range.contains(firstMeasure) ? bars.startQuarter(of: firstMeasure)
-            : startQuarter - Double(preparatoryMeasures) * meter.quartersPerBar
+        preparationStartQuarter = startMeasure == range.lowerBound
+            ? -Double(preparatoryMeasures) * meter.quartersPerBar
+            : bars.startQuarter(of: firstMeasure)
         preparationStartSeconds = midi.seconds(atQuarter: preparationStartQuarter)
         let firstQuarter = preparationStartQuarter
         let liftPattern = patternChanges.last { $0.quarter < firstQuarter }?.pattern ?? openingPattern
         leadSeconds = liftPattern.quartersPerPulse * 60 / midi.tempo(atSeconds: preparationStartSeconds)
         prepSeconds = leadSeconds + (startSeconds - preparationStartSeconds)
         musicalEnd = leadSeconds + (midi.duration - preparationStartSeconds)
-        let unit = meter.quartersPerWrittenBeat
+        let unit = bars.changes.reduce(meter.quartersPerWrittenBeat) { min($0, $1.meter.quartersPerWrittenBeat) }
+        gridUnit = unit
         let pickup = bars.pickupQuarters
         firstBeatQuarter = pickup + ceil((preparationStartQuarter - pickup) / unit) * unit
         prepBeats = max(0, Int(ceil((startQuarter - firstBeatQuarter) / unit)))
@@ -89,14 +96,14 @@ public struct PerformanceTiming: Sendable {
 
     /// Freeze the effective opening along with the changes for a recorded take.
     public var patternSnapshot: ConductingPatternEdits {
-        guard playbackBars.meter == .sixEight else { return .init() }
+        guard playbackBars.hasPatternChoices else { return .init() }
         return ConductingPatternEdits(openingOverride: openingPattern, changes: patternEdits.changes)
     }
 
     /// The conducting landing at a written boundary, including a boundary rounded to a MIDI tick.
     public func clickBeat(atQuarter quarter: Double) -> Int? {
-        let meter = playbackBars.meter, pickup = playbackBars.pickupQuarters
-        let unit = meter.quartersPerWrittenBeat
+        let pickup = playbackBars.pickupQuarters
+        let unit = gridUnit
         let nearest = pickup + ((quarter - pickup) / unit).rounded() * unit
         guard abs(nearest - quarter) <= 0.5 / Double(midi.ppqn) + 1e-8 else { return nil }
         let pattern = pattern(atQuarter: nearest)
@@ -108,7 +115,7 @@ public struct PerformanceTiming: Sendable {
     /// Thin the written grid to the conducting pulses. A pickup can begin inside a pulse.
     public var clicks: some Sequence<ConductingClick> {
         (0..<totalBeats).lazy.compactMap { index -> ConductingClick? in
-            let writtenUnit = playbackBars.meter.quartersPerWrittenBeat
+            let writtenUnit = gridUnit
             let quarter = firstBeatQuarter + Double(index) * writtenUnit
             guard let beat = clickBeat(atQuarter: quarter) else { return nil }
             return ConductingClick(quarter: quarter, time: beatTime(index), beat: beat)
@@ -117,7 +124,7 @@ public struct PerformanceTiming: Sendable {
 
     /// Position of a written beat on the original score timeline.
     public func beatTime(_ beat: Int) -> Double {
-        performanceTime(scoreSeconds: midi.seconds(atQuarter: firstBeatQuarter + Double(beat) * playbackBars.meter.quartersPerWrittenBeat))
+        performanceTime(scoreSeconds: midi.seconds(atQuarter: firstBeatQuarter + Double(beat) * gridUnit))
     }
 
     public func position(_ time: Double) -> ConductingPosition {
@@ -131,7 +138,7 @@ public struct PerformanceTiming: Sendable {
                 preparing: true, leadIn: true, ended: false, bpm: unit * 60 / leadSeconds)
         }
         let seconds = scoreTime(performanceSeconds: time)
-        let unit = playbackBars.meter.quartersPerWrittenBeat
+        let unit = gridUnit
         let raw = midi.quarter(atSeconds: seconds)
         let nearest = playbackBars.pickupQuarters + ((raw - playbackBars.pickupQuarters) / unit).rounded() * unit
         // Converting between seconds and quarters can round across a landing.

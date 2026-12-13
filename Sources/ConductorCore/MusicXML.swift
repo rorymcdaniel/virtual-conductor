@@ -30,7 +30,6 @@ public struct MusicXMLMeasure: Equatable, Sendable {
 }
 
 public enum MusicXMLUnsupportedCueReason: Equatable, Sendable {
-    case pickup
     case unsupportedMeter
     case changingMeter
     case repeatsOrJumps
@@ -38,9 +37,8 @@ public enum MusicXMLUnsupportedCueReason: Equatable, Sendable {
 
     public var message: String {
         switch self {
-        case .pickup: "Pickup measures are not supported for cues."
-        case .unsupportedMeter: "Choose a score in uniform 4/4 or 6/8."
-        case .changingMeter: "Changing time signatures are not supported for cues."
+        case .unsupportedMeter: "Unsupported time signature."
+        case .changingMeter: "Time signatures must agree across parts and change at barlines."
         case .repeatsOrJumps: "Repeats and jumps are not supported for cues."
         case .unestablishedPlayback(let detail): "Cue playback mapping is not established: \(detail)"
         }
@@ -115,7 +113,11 @@ public struct MusicXMLScore: Sendable {
 
     public func validateBarExtent(of midi: MIDIFile) throws {
         let tolerance = 1.001 / Double(midi.ppqn)
-        guard midi.barMap.meter == barMap.meter else {
+        guard midi.barMap.meter == barMap.meter,
+              midi.barMap.changes.count == barMap.changes.count,
+              zip(midi.barMap.changes, barMap.changes).allSatisfy({ left, right in
+                  left.meter == right.meter && abs(left.quarter - right.quarter) <= tolerance
+              }) else {
             throw MusicalError("MusicXML and MIDI have different time signatures. Prepare matching exports again.")
         }
         if let opening = midi.renderedOpeningQuarters, abs(barMap.pickupQuarters - opening) > tolerance {
@@ -160,7 +162,7 @@ public struct MusicXMLScore: Sendable {
         // Allow up to an eighth note of displacement around an ordinary grace group.
         let graceAllowance = 0.5
         var parsedMeasures: [MusicXMLMeasure] = []
-        var openingMeter: ScoreMeter?
+        var meters: [ScoreMeter] = []
         var partIDs: Set<String> = []
         for part in root.children where part.name == "part" {
             guard let id = part.attributes["id"], !id.isEmpty else { throw MusicXMLReadError.malformed("Missing part ID.") }
@@ -187,6 +189,7 @@ public struct MusicXMLScore: Sendable {
                 throw MusicXMLReadError.unsupportedCue(.unestablishedPlayback("Parts have different measure counts."))
             }
             for (index, measure) in partMeasures.enumerated() {
+                var declaredMeter: ScoreMeter?
                 var cursor = 0.0
                 var extent = 0.0
                 var previousOnset: Double?
@@ -206,15 +209,15 @@ public struct MusicXMLScore: Sendable {
                         for time in element.children where time.name == "time" {
                             let beats = time.children.filter { $0.name == "beats" }.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
                             let beatTypes = time.children.filter { $0.name == "beat-type" }.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
-                            let current: ScoreMeter
-                            switch (beats, beatTypes, time.child("senza-misura") == nil) {
-                            case (["4"], ["4"], true): current = .fourFour
-                            case (["6"], ["8"], true): current = .sixEight
-                            default: throw MusicXMLReadError.unsupportedCue(index == 0 ? .unsupportedMeter : .changingMeter)
+                            guard beats.count == 1, beatTypes.count == 1, time.child("senza-misura") == nil,
+                                  let numerator = Int(beats[0]), let denominator = Int(beatTypes[0]),
+                                  let current = ScoreMeter.matching(numerator, denominator),
+                                  declaredMeter == nil || declaredMeter == current else {
+                                throw MusicXMLReadError.unsupportedCue(index == 0 ? .unsupportedMeter : .changingMeter)
                             }
-                            if let openingMeter, openingMeter != current { throw MusicXMLReadError.unsupportedCue(.changingMeter) }
+                            guard cursor == 0 || current == meter else { throw MusicXMLReadError.unsupportedCue(.changingMeter) }
                             meter = current
-                            openingMeter = current
+                            declaredMeter = current
                         }
                         if let count = element.child("staves") {
                             for staff in 1...(try count.positiveInteger()) where !staffNumbers.contains(staff) {
@@ -356,9 +359,10 @@ public struct MusicXMLScore: Sendable {
                 guard let meter else {
                     throw MusicXMLReadError.unsupportedCue(.unestablishedPlayback("Missing initial time signature."))
                 }
+                if parsedStaves.isEmpty { meters.append(meter) }
+                else if meters[index] != meter { throw MusicXMLReadError.unsupportedCue(.changingMeter) }
                 let full = meter.quartersPerBar
                 let pickup = index == 0 && extent > 0 && extent < full - 1e-9
-                if pickup && meter == .fourFour { throw MusicXMLReadError.unsupportedCue(.pickup) }
                 // A final shortened bar can complete the partial opening bar.
                 let openingLength = parsedMeasures.first?.endQuarter ?? full
                 let completesPickup = index > 0 && index == partMeasures.count - 1 && openingLength < full
@@ -401,20 +405,26 @@ public struct MusicXMLScore: Sendable {
         guard !parsedStaves.isEmpty, !parsedMeasures.isEmpty else {
             throw MusicXMLReadError.malformed("Missing parts or measures.")
         }
-        let meter = openingMeter ?? .fourFour
+        let meter = meters[0]
         let first = parsedMeasures[0]
         let firstNumber: Int
-        if meter == .sixEight {
-            guard let number = Int(first.number), number >= 0, number < Int.max - parsedMeasures.count,
-                  parsedMeasures.enumerated().allSatisfy({ Int($0.element.number) == number + $0.offset }) else {
-                throw MusicXMLReadError.unsupportedCue(.unestablishedPlayback("Choose a 6/8 score with consecutive written measure numbers."))
+        if meter == .sixEight || first.endQuarter < meter.quartersPerBar {
+            // MuseScore uses X1 for an implicit opening counted as bar 1.
+            let implicitFirst = first.number == "X1" && first.endQuarter < meter.quartersPerBar
+            guard let number = implicitFirst ? 1 : Int(first.number), number >= 0, number < Int.max - parsedMeasures.count,
+                  parsedMeasures.enumerated().dropFirst().allSatisfy({ Int($0.element.number) == number + $0.offset }) else {
+                throw MusicXMLReadError.unsupportedCue(.unestablishedPlayback("Choose a score with consecutive written measure numbers."))
             }
             firstNumber = number
         } else { firstNumber = 1 }
         let pickup = first.endQuarter < meter.quartersPerBar ? first.endQuarter : 0
         let fractionalPickup = pickup.truncatingRemainder(dividingBy: meter.quartersPerWrittenBeat) != 0
+        let changes = meters.indices.dropFirst().compactMap { index -> WrittenBarMap.Change? in
+            guard meters[index] != meters[index - 1] else { return nil }
+            return .init(measure: firstNumber + index, quarter: parsedMeasures[index].startQuarter, meter: meters[index])
+        }
         barMap = WrittenBarMap(meter: meter, pickupQuarters: pickup, firstMeasure: firstNumber,
-                               cueMeasureStarts: fractionalPickup ? parsedMeasures.map(\.startQuarter) : nil)
+                               cueMeasureStarts: fractionalPickup ? parsedMeasures.map(\.startQuarter) : nil, changes: changes)
         openingDirection = conductingDirections.count == 1 ? conductingDirections.first : nil
         openingMetronomePulse = metronomePulses.count == 1 ? metronomePulses.first : nil
         staves = parsedStaves

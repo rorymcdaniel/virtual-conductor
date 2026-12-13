@@ -219,7 +219,7 @@ final class LongRestSetupTests: XCTestCase {
     func testUnsupportedScoreIsNonfatalAndExplainsUnavailableCues() throws {
         let midi = try MIDIFile(data: midiData(attacks: [0], end: 4))
         let loaded = ScorePreparation.Loaded(musicXML: fixture("musicxml-pickup"), identity: nil, midi: midi, midiFingerprint: "test")
-        XCTAssertNil(loaded.score); XCTAssertTrue(loaded.unavailable!.contains("Pickup"))
+        XCTAssertNil(loaded.score); XCTAssertTrue(loaded.unavailable!.contains("musical lengths"))
     }
 
     private func silentWAV(at url: URL, seconds: Int, level: Float = 0) throws {

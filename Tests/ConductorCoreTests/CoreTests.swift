@@ -136,7 +136,7 @@ final class CoreTests: XCTestCase {
                                0x83, 0x60, 60, 0, 0x83, 0x60, 0xff, 0x2f, 0]
         let midi = try MIDIFile(data: file(events))
         XCTAssertEqual(midi.tracks[0].noteEvents, [MIDINote(pitch: 60, startQuarter: 0, endQuarter: 1), MIDINote(pitch: 60, startQuarter: 1, endQuarter: 2), MIDINote(pitch: 62, startQuarter: 1, endQuarter: 3)])
-        for malformed: [UInt8] in [[0, 60, 80], [0, 0xff, 0x51, 3, 0, 0, 0], [0, 0x90, 128, 90], [0x80, 0x80, 0x80, 0x80], [0, 0xff, 0x58, 2, 3, 2] + events] {
+        for malformed: [UInt8] in [[0, 60, 80], [0, 0xff, 0x51, 3, 0, 0, 0], [0, 0x90, 128, 90], [0x80, 0x80, 0x80, 0x80], [0, 0xff, 0x58, 2, 7, 2] + events] {
             XCTAssertThrowsError(try MIDIFile(data: file(malformed)))
         }
     }

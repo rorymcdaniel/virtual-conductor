@@ -54,24 +54,24 @@ final class MusicXMLTests: XCTestCase {
         XCTAssertEqual(score.endQuarter, 12)
     }
 
-    func testPickupsAreExplicitlyUnsupportedWithAndWithoutImplicitMarker() throws {
+    func testPickupLengthComesFromWrittenDurationWithOrWithoutImplicitMarker() throws {
         let xml = String(decoding: try fixture("musicxml-pickup"), as: UTF8.self)
         for input in [xml, xml.replacingOccurrences(of: " implicit=\"yes\"", with: "")] {
-            XCTAssertThrowsError(try MusicXMLScore(data: Data(input.utf8))) {
-                XCTAssertEqual($0 as? MusicXMLReadError, .unsupportedCue(.pickup))
-            }
+            let score = try MusicXMLScore(data: Data(input.utf8))
+            XCTAssertEqual(score.barMap.pickupQuarters, 1)
+            XCTAssertEqual(score.barMap.firstMeasure, 0)
         }
     }
 
-    func testMeterMustStayUniformIncludingStaffSpecificTimeSignatures() throws {
+    func testUnsupportedAndConflictingTimeSignatures() throws {
         let xml = String(decoding: try fixture("musicxml-single-staff"), as: UTF8.self)
         let common = "<time><beats>4</beats><beat-type>4</beat-type></time>"
-        for meter in ["<time><beats>3</beats><beat-type>4</beat-type></time>", "<time><beats>2</beats><beat-type>2</beat-type></time>", "<time><senza-misura/></time>"] {
+        for meter in ["<time><beats>7</beats><beat-type>4</beat-type></time>", "<time><senza-misura/></time>"] {
             XCTAssertThrowsError(try MusicXMLScore(data: Data(xml.replacingOccurrences(of: common, with: meter).utf8))) {
                 XCTAssertEqual($0 as? MusicXMLReadError, .unsupportedCue(.unsupportedMeter))
             }
         }
-        let changed = xml.replacingOccurrences(of: "<divisions>8</divisions>", with: "<divisions>8</divisions><time><beats>3</beats><beat-type>4</beat-type></time>")
+        let changed = xml.replacingOccurrences(of: "<divisions>8</divisions>", with: "<divisions>8</divisions><time><beats>7</beats><beat-type>4</beat-type></time>")
         XCTAssertThrowsError(try MusicXMLScore(data: Data(changed.utf8))) {
             XCTAssertEqual($0 as? MusicXMLReadError, .unsupportedCue(.changingMeter))
         }

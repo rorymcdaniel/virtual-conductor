@@ -96,7 +96,7 @@ struct RecordingView: View {
             RecordingNumberField("Measure", value: Double(measure.wrappedValue), integer: true) {
                 measure.wrappedValue = $0.isFinite && $0 >= Double(Int.min) && $0 < Double(Int.max) ? Int($0) : 0
             }.frame(width: 58).textFieldStyle(.roundedBorder)
-            Text(model.passageMeter == .sixEight ? "Written eighth" : "Beat").foregroundStyle(.secondary)
+            Text(model.midi?.barMap.meter(at: measure.wrappedValue).positionUnit ?? "Beat").foregroundStyle(.secondary)
             Picker("Written beat", selection: beat) {
                 ForEach(choices, id: \.self) { value in
                     Text(value.formatted(.number.precision(.fractionLength(0...7)))).tag(value)
@@ -231,7 +231,7 @@ struct RecordingView: View {
         GroupBox {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(spacing: 0) {
-                    HStack { Text("Measure").frame(width: 62); Text(model.reviewTiming?.midi.barMap.meter == .sixEight ? "Eighth" : "Beat").frame(width: 48); Text("Recording seconds").frame(width: 142); Text("Quarter BPM").frame(width: 80); Text("Timing source").frame(width: 150) }
+                    HStack { Text("Measure").frame(width: 62); Text("Beat").frame(width: 48); Text("Recording seconds").frame(width: 142); Text("Quarter BPM").frame(width: 80); Text("Timing source").frame(width: 150) }
                         .font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.bottom, 8)
                     ScrollView {
                         LazyVStack(spacing: 6) {
@@ -281,7 +281,7 @@ struct RecordingView: View {
     private func position(_ quarter: Double) -> String {
         guard let score = model.reviewTiming?.midi,
               let written = score.writtenPosition(atQuarter: quarter, includingEnd: true) else { return "—" }
-        let unit = score.barMap.meter == .sixEight ? "eighth" : "beat"
+        let unit = score.barMap.meter(at: written.measure).positionUnit.lowercased()
         return "measure \(written.measure), \(unit) \(written.beat.formatted(.number.precision(.fractionLength(0...3))))"
     }
 }

@@ -44,7 +44,12 @@ struct ConductorSurface: NSViewRepresentable {
         let status: String
         if snapshot.state == .running { status = p?.leadIn == true ? "Preparatory gesture" : p?.preparing == true ? "Preparation" : p?.ended == true ? "Finishing audio" : "Performing" }
         else { status = snapshot.state.rawValue.capitalized }
-        text(status,y:min(82,h*0.20),size:14,color:.secondaryLabelColor)
+        let detail: String
+        if let timing = snapshot.timing, let p, let measure = p.measure, !p.preparing, !timing.midi.barMap.changes.isEmpty {
+            let meter = timing.midi.barMap.meter(at: measure)
+            detail = "\(status) · \(meter.label) · \(p.pattern.label)"
+        } else { detail = status }
+        text(detail,y:min(82,h*0.20),size:14,color:.secondaryLabelColor)
         if snapshot.state == .waiting {
             text("CADENZA",y:h*0.46,size:min(60,w/9),color:.white)
             text("Awaiting pedal · →",y:h*0.46+74,size:19,color:.systemMint)
@@ -72,7 +77,7 @@ struct ConductorSurface: NSViewRepresentable {
                     .font: NSFont.systemFont(ofSize: 25, weight: .bold),
                     .foregroundColor: NSColor.black
                 ]).draw(at: CGPoint(x: box.minX + 18, y: box.minY + 8))
-                let unit = snapshot.timing?.midi.barMap.meter == .sixEight ? "Eighth" : "Beat"
+                let unit = snapshot.timing?.midi.barMap.meter(at: p?.measure ?? 1).positionUnit ?? "Beat"
                 NSAttributedString(string: "\(unit) \(beat)", attributes: [
                     .font: NSFont.systemFont(ofSize: 16, weight: .medium),
                     .foregroundColor: NSColor.black

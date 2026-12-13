@@ -596,7 +596,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     if seed.solo != nil, candidate.selectedStaffID == nil {
                         warning += " Choose the solo staff for this revision. Your wait points have been retained."
                     }
-                    try version.cadenzas.save(saved, fingerprint: result.fingerprint, meter: result.midi.barMap.meter)
+                    try version.cadenzas.save(saved, fingerprint: result.fingerprint, bars: result.midi.barMap)
                     defaults.set(try JSONEncoder().encode(edits), forKey: "practice-tempos-" + settingsKey)
                 }
                 if creating || preservingTake {
@@ -646,7 +646,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                     defaults.set(data, forKey: Self.recentRehearsalKey)
                 }
                 if preservingTake, warning.isEmpty, !saved.isEmpty, result.fingerprint != fingerprint {
-                    do { try settings.save(saved, fingerprint: result.fingerprint, meter: result.midi.barMap.meter) }
+                    do { try settings.save(saved, fingerprint: result.fingerprint, bars: result.midi.barMap) }
                     catch { warning = " Kept cadenza settings could not be saved: \(error.localizedDescription)" }
                 }
                 following.clearLastFollowedTempo(); prepared = new; fingerprint = result.fingerprint; passages = saved; midiURL = midi; wavURL = wav
@@ -664,8 +664,8 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 updateImportAvailability()
                 if !outputMissing { chooseOutput() }
                 message = "\(result.midi.measures) measures · opening ♩ = \(String(format:"%.1f",new.practice.planned.openingBPM)). Ready.\(warning)\(tempoNotice)"
-                if result.midi.barMap.meter == .sixEight && !result.score.hasWrittenBars {
-                    message += " Measure starts assume full 6/8 bars. Add matching MusicXML to identify a pickup."
+                if result.midi.barMap.meter == .sixEight && result.midi.barMap.pickupQuarters == 0 && !result.score.hasWrittenBars {
+                    message += " Measure starts assume full bars. Add matching MusicXML to identify a pickup."
                 }
                 if new.duration + 0.1 < new.midi.duration { message += " Audio ends before MIDI; check the matching exports." }
                 importOpen = false
@@ -720,8 +720,8 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     }
 
     func savePatternEdits(_ edits: ConductingPatternEdits) async throws {
-        guard !locked, let old = prepared, old.midi.barMap.meter == .sixEight, !fingerprint.isEmpty else {
-            throw MusicalError("Pause a 6/8 rehearsal before editing the conducting pattern.")
+        guard !locked, let old = prepared, old.midi.barMap.hasPatternChoices, !fingerprint.isEmpty else {
+            throw MusicalError("Pause the rehearsal before editing the conducting pattern.")
         }
         let priorState = state, prep = preparation, values = passages
         let data = try JSONEncoder().encode(edits)
@@ -957,7 +957,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
     }
     func commitPassages(_ values: [CadenzaPassage]) throws {
         guard let prepared else { throw MusicalError("Load the rehearsal before saving pedal passages.") }
-        try passageStore.save(values, fingerprint: fingerprint, meter: prepared.midi.barMap.meter); editorOpen = false; rebuild(passages:values)
+        try passageStore.save(values, fingerprint: fingerprint, bars: prepared.midi.barMap); editorOpen = false; rebuild(passages:values)
     }
     func importSettings() {
         guard let prepared else { return }

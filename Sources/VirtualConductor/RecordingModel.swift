@@ -37,10 +37,9 @@ struct RecordedTake: Sendable {
     }
     private(set) var reviewTiming: PerformanceTiming?
     var rehearsalTiming: (() -> PerformanceTiming?)?
-    var passageMeter: ScoreMeter { midi?.barMap.meter ?? .fourFour }
     func passageBeats(in measure: Int, includingEnd: Bool) -> [Double] {
         guard let midi else { return [] }
-        var choices = (1...passageMeter.writtenBeatsPerBar).map(Double.init).filter {
+        var choices = (1...midi.barMap.meter(at: measure).writtenBeatsPerBar).map(Double.init).filter {
             midi.quarter(atWrittenMeasure: measure, beat: $0, includingEnd: includingEnd) != nil
         }
         if let opening = midi.writtenPosition(atQuarter: 0), opening.measure == measure, !choices.contains(opening.beat) {
@@ -93,7 +92,7 @@ struct RecordedTake: Sendable {
     private let defaults: UserDefaults
     private let permission: () async -> Bool
     private let copySamples: (CaptureStorage) async -> [Float]
-    private var midi: MIDIFile?
+    private(set) var midi: MIDIFile?
     private var fingerprint = ""
     private var generation: UInt64 = 0
     private var takeGeneration: UInt64 = 0

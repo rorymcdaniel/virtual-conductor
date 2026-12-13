@@ -97,9 +97,11 @@ public struct FollowingPlan: Sendable {
             let gap = entrance.startQuarter - release
             guard gap > 1e-7 else { continue }
             let mark = marks.filter { $0 >= release - 1e-7 && $0 < entrance.startQuarter - 1e-7 }.min()
-            let bar = bars.meter.quartersPerBar
-            let firstBarline = bars.pickupQuarters + ceil((release - bars.pickupQuarters - 1e-7) / bar) * bar
-            if mark != nil || entrance.startQuarter >= firstBarline + 2 * bar - 1e-7 {
+            var first = bars.measure(atQuarter: release + 1e-7)
+            if bars.startQuarter(of: first) < release - 1e-7 || (first == bars.firstMeasure && bars.pickupQuarters > 0) {
+                first += 1
+            }
+            if mark != nil || entrance.startQuarter >= bars.startQuarter(of: first + 2) - 1e-7 {
                 let start = max(mark ?? release, release)
                 while firstNote < notes.count && notes[firstNote].startQuarter < start - 1e-7 { firstNote += 1 }
                 let confirmingNote = mark == nil ? firstNote + 2 : firstNote

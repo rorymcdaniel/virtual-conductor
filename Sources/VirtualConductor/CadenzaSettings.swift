@@ -6,6 +6,7 @@ import ConductorCore
 final class CadenzaSettings {
     private struct Store: Codable {
         var schemaVersion = 1
+        var writtenBars: [String: WrittenBarMap]?
         var sixEightFingerprints: Set<String>?
         var passagesByFingerprint: [String: [CadenzaPassage]] = [:]
     }
@@ -28,11 +29,17 @@ final class CadenzaSettings {
         return try lock.withLock { try readStore().passagesByFingerprint[fingerprint] ?? [] }
     }
 
-    func save(_ passages: [CadenzaPassage], fingerprint: String, meter: ScoreMeter = .fourFour) throws {
+    func save(_ passages: [CadenzaPassage], fingerprint: String, meter: ScoreMeter = .fourFour, bars: WrittenBarMap? = nil) throws {
         try Self.validateFingerprint(fingerprint)
-        try Self.validatePassages(passages, meter: meter)
+        try Self.validatePassages(passages, meter: meter, bars: bars)
         try lock.withLock {
             var store = try readStore()
+            if let bars, !passages.isEmpty {
+                if store.writtenBars == nil { store.writtenBars = [:] }
+                store.writtenBars?[fingerprint] = bars
+            } else {
+                store.writtenBars?.removeValue(forKey: fingerprint)
+            }
             var sixEight = store.sixEightFingerprints ?? []
             if meter == .sixEight { sixEight.insert(fingerprint) } else { sixEight.remove(fingerprint) }
             store.sixEightFingerprints = sixEight.isEmpty ? nil : sixEight
@@ -57,7 +64,7 @@ final class CadenzaSettings {
         guard document.midiSHA256 == fingerprint else { throw MusicalError("These cadenza settings belong to a different MIDI export.") }
         let compiled = try compileCadenzas(document.passages, midi: midi, audioDuration: audioDuration)
         let passages = compiled.map(\.passage)
-        try save(passages, fingerprint: fingerprint, meter: midi.barMap.meter)
+        try save(passages, fingerprint: fingerprint, bars: midi.barMap)
         return passages
     }
 
@@ -78,7 +85,7 @@ final class CadenzaSettings {
         for (fingerprint, passages) in store.passagesByFingerprint {
             try Self.validateFingerprint(fingerprint)
             let meter: ScoreMeter = store.sixEightFingerprints?.contains(fingerprint) == true ? .sixEight : .fourFour
-            try Self.validatePassages(passages, meter: meter)
+            try Self.validatePassages(passages, meter: meter, bars: store.writtenBars?[fingerprint])
         }
         return store
     }
@@ -89,14 +96,16 @@ final class CadenzaSettings {
         }
     }
 
-    private static func validatePassages(_ passages: [CadenzaPassage], meter: ScoreMeter) throws {
-        let firstMeasure = meter == .sixEight ? 0 : 1
-        let limit = 1 + meter.quartersPerBar / meter.quartersPerWrittenBeat
+    private static func validatePassages(_ passages: [CadenzaPassage], meter: ScoreMeter, bars: WrittenBarMap? = nil) throws {
+        let firstMeasure = bars?.firstMeasure ?? (meter == .sixEight ? 0 : 1)
+        func valid(_ measure: Int, _ beat: Double) -> Bool {
+            let local = bars?.meter(at: measure) ?? meter
+            return measure >= firstMeasure && beat >= 1 && beat < Double(1 + local.writtenBeatsPerBar)
+        }
         let ordered = passages.sorted { ($0.startMeasure, $0.startBeat) < ($1.startMeasure, $1.startBeat) }
         for (index, passage) in ordered.enumerated() {
-            guard passage.startMeasure >= firstMeasure, passage.returnMeasure >= firstMeasure,
-                  (1..<limit).contains(passage.startBeat), (1..<limit).contains(passage.returnBeat) else {
-                throw MusicalError("Passage \(index + 1): choose valid written measures and \(meter.positionUnit.lowercased()) positions.")
+            guard valid(passage.startMeasure, passage.startBeat), valid(passage.returnMeasure, passage.returnBeat) else {
+                throw MusicalError("Passage \(index + 1): choose valid written measures and beat positions.")
             }
             let start = (passage.startMeasure, passage.startBeat)
             guard start < (passage.returnMeasure, passage.returnBeat) else {

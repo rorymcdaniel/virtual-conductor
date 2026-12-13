@@ -23,7 +23,9 @@ struct ConductingPatternView: View {
             if let timing = model.prepared?.timing {
                 let range = timing.midi.measureRange
                 let edits = timing.patternEdits
-                let starts = [range.lowerBound] + edits.changes.keys.sorted()
+                let bars = timing.midi.barMap
+                let starts = Set([range.lowerBound] + bars.changes.map(\.measure) + Array(edits.changes.keys)).sorted()
+                let choices = bars.meter(at: measure).patterns
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(Array(starts.enumerated()), id: \.element) { index, start in
@@ -36,13 +38,13 @@ struct ConductingPatternView: View {
                                 }
                                 .buttonStyle(.link)
                                 .frame(width: 155, alignment: .leading)
-                                Text("In \(effective.pulseCount)").bold()
+                                Text("\(bars.meter(at: start).label) · \(effective.label)").bold()
                                 if index == 0 {
                                     Text(edits.openingOverride == nil ? "Imported opening" : "Opening override")
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                if index > 0 {
+                                if edits.changes[start] != nil {
                                     Button("Remove") {
                                         var updated = edits
                                         updated.changes.removeValue(forKey: start)
@@ -61,7 +63,7 @@ struct ConductingPatternView: View {
                         }
                     }
                     Spacer()
-                    Button("Restore import choice · In \(timing.midi.openingConductingPattern.pulseCount)") {
+                    Button("Restore opening · \(timing.midi.openingConductingPattern.label)") {
                         var updated = edits
                         updated.openingOverride = nil
                         apply(updated) { removed.append(edits) }
@@ -73,15 +75,14 @@ struct ConductingPatternView: View {
                         ForEach(range, id: \.self) { Text(String($0)).tag($0) }
                     }.frame(width: 145)
                     Picker("Pattern", selection: $pattern) {
-                        Text("In 2").tag(ConductingPattern.two)
-                        Text("In 6").tag(ConductingPattern.six)
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 124)
+                        ForEach(choices, id: \.self) { Text($0.label).tag($0) }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 185)
                     Button("Set pattern") {
                         var updated = edits
                         if measure == range.lowerBound { updated.openingOverride = pattern }
                         else { updated.changes[measure] = pattern }
                         apply(updated) { removed.removeAll() }
-                    }.keyboardShortcut(.defaultAction)
+                    }.keyboardShortcut(.defaultAction).disabled(choices.count < 2 || !choices.contains(pattern))
                 }
                 .onChange(of: measure) {
                     pattern = timing.pattern(atMeasure: measure)

@@ -37,14 +37,14 @@ public enum Interpretation {
         guard let start = midi.quarter(atWrittenMeasure: startMeasure, beat: startBeat),
               let end = midi.quarter(atWrittenMeasure: endMeasure, beat: endBeat, includingEnd: true),
               end > start else { throw MusicalError("Choose written beat boundaries within the score, with the end after the start.") }
-        guard end - start <= 32 * midi.barMap.meter.quartersPerBar else { throw MusicalError("Choose a passage of at most 32 measures.") }
+        guard midi.playbackBars.fitsRecordingLimit(start: start, end: end) else { throw MusicalError("Choose a passage of at most 32 measures.") }
         return PassageRange(start: start, end: end)
     }
 
     private static func writtenBoundaries(_ range: PassageRange, midi: MIDIFile?) throws -> [Double] {
         let length = range.end - range.start
-        let meter = midi?.barMap.meter ?? .fourFour
-        guard length > 0, length <= 32 * meter.quartersPerBar else { throw MusicalError("Choose a passage of at most 32 measures.") }
+        let bars = midi?.playbackBars ?? .commonTime
+        guard bars.fitsRecordingLimit(start: range.start, end: range.end) else { throw MusicalError("Choose a passage of at most 32 measures.") }
         guard let midi else {
             guard length.rounded() == length else { throw MusicalError("Choose whole written beats.") }
             return (0...Int(length)).map { range.start + Double($0) }
@@ -54,7 +54,7 @@ public enum Interpretation {
         else { throw MusicalError("The passage must stay within the score.") }
         var quarters = [range.start]
         for measure in start.measure...end.measure {
-            for beat in 1...meter.writtenBeatsPerBar {
+            for beat in 1...midi.barMap.meter(at: measure).writtenBeatsPerBar {
                 if let q = midi.quarter(atWrittenMeasure: measure, beat: Double(beat)), q > quarters.last!, q < range.end {
                     quarters.append(q)
                 }

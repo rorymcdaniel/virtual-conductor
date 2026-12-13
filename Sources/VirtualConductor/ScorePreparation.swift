@@ -65,7 +65,7 @@ struct ScorePreparation {
                 hasWrittenBars = true
                 score = parsed; unavailable = nil
             } catch {
-                if midi.barMap.meter == .sixEight, let data,
+                if let data,
                    let rehearsal = try? MusicXMLScore.rehearsalTimeline(data: data, midi: midi) {
                     self.midi = rehearsal
                     hasWrittenBars = true

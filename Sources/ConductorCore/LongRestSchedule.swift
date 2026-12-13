@@ -36,10 +36,13 @@ public struct LongRestSchedule: Equatable, Sendable {
         }
         self.staffID = staffID
         self.threshold = threshold
-        let unit = score.barMap.meter.quartersPerWrittenBeat
+        let bars = score.barMap
         let pickup = score.barMap.pickupQuarters
         func beatBoundaryQuarter(_ quarter: Double) -> Double {
-            let beat = pickup + ((quarter - pickup) / unit).rounded() * unit
+            let measure = bars.measure(atQuarter: quarter)
+            let unit = bars.meter(at: measure).quartersPerWrittenBeat
+            let anchor = measure == bars.firstMeasure ? pickup : bars.startQuarter(of: measure)
+            let beat = anchor + ((quarter - anchor) / unit).rounded() * unit
             return abs(quarter - beat) < 1e-9 ? beat : quarter
         }
         let soundingIntervals = staff.soundingIntervals.map {
@@ -57,8 +60,10 @@ public struct LongRestSchedule: Equatable, Sendable {
             let sounding = soundingIntervals.contains {
                 $0.startQuarter < measure.endQuarter && measure.startQuarter < $0.endQuarter
             }
+            let meter = bars.meter(at: bars.firstMeasure + index)
+            let unit = meter.quartersPerWrittenBeat
             if !sounding {
-                if abs(measure.endQuarter - measure.startQuarter - score.barMap.meter.quartersPerBar) < 1e-9 {
+                if abs(measure.endQuarter - measure.startQuarter - meter.quartersPerBar) < 1e-9 {
                     fullRestMeasures.append(measure)
                 }
             } else {

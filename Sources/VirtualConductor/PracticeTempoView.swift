@@ -29,7 +29,7 @@ struct PracticeTempoView: View {
 
     static func location(_ q: Double, in midi: MIDIFile) -> String {
         guard let position = midi.writtenPosition(atQuarter: q) else { return "End of score" }
-        return "Measure \(position.measure), \(positionUnit(midi).lowercased()) \(number(position.beat, precision: 7))"
+        return "Measure \(position.measure), \(midi.barMap.meter(at: position.measure).positionUnit.lowercased()) \(number(position.beat, precision: 7))"
     }
 
     private var quarter: Double? {
@@ -60,7 +60,7 @@ struct PracticeTempoView: View {
             HStack {
                 Text("Measure")
                 TextField("Measure", text: $measure).frame(width: 60)
-                let unit = model.prepared.map { Self.positionUnit($0.midi) } ?? "Quarter"
+                let unit = model.prepared.map { $0.midi.barMap.meter(at: Int(measure) ?? 1).positionUnit } ?? "Quarter"
                 Text(unit)
                 TextField(unit, text: $beat).frame(width: 60)
                 Text("♩ =")

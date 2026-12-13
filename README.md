@@ -44,7 +44,15 @@ See [starting at a measure](docs/start-at-measure.md).
 
 Pedal passage settings are stored in `~/Library/Application Support/VirtualConductor/cadenzas-v1.json`, keyed by exact MIDI SHA-256. Browser settings can be imported explicitly through the versioned JSON bridge. Loose MIDI imports use their own boundaries. Named revisions copy the selected version’s boundaries. Native cadenza boundaries accept subdivisions such as beat 1.5. The orchestra’s release can ring briefly after the boundary while the cadenza indicator waits for the pedal; see [cadenza handoff behavior](docs/cadenza-rubato-handoff.md).
 
-## Conducting in 6/8
+## Conducting patterns
+
+Import 2/2, 2/4, 3/4, 4/4, 5/4, 6/4, 3/8, 6/8 and 9/8, including changes at barlines. The baton, clicks and preparation follow the local meter. Enter written positions in halves for 2/2, quarters for /4 and eighths for /8. The numeric tempo remains quarter notes per minute.
+
+**Edit conducting pattern** lists the measure ranges and available gestures. An override lasts until the next pattern or time signature change. Cut time uses two halves and 2/4 uses two quarters. In 3/4 the app chooses one at quarter = 180 or faster and three below that. In 3/8 it chooses one from dotted quarter = 40 and three below it. These thresholds are rehearsal defaults. In 5/4 choose 3+2 or 2+3. In 6/4 choose three halves, two dotted halves or six quarters. In 9/8 choose three dotted quarters or nine eighths. See the [score inventory and conducting research](docs/research/quintet-meters.md).
+
+Saved revisions follow their own exports. To use the written meter of a score previously rebarred for playback, prepare a revision from the original score. With expanded repeats the conductor follows the exported playback order and measure numbers can differ from the page.
+
+### Conducting in 6/8
 
 Open a uniform 6/8 movement and press **Start** to use the pattern shown in Ready. **In 2** gives a dotted-quarter pulse, with the second beat on the fourth written eighth. **In 6** gives each eighth its own stroke, with a second accent on the fourth eighth. Reference clicks follow the same pattern.
 
@@ -52,7 +60,7 @@ Choose **Edit conducting pattern** in Ready or beside **Set tempo**. Set the ope
 
 Import uses a recognizable opening conducting direction first. Otherwise it uses the opening tempo. The current calibration suggests six below dotted-quarter = 40 and two above 50. Between 40 and 50 inclusive, an eighth-note marking favors six. A dotted-quarter marking or inconclusive evidence favors two. Missing tempo defaults to two.
 
-Matching MusicXML establishes pickup length and written numbering. For example, the Strauss Rondo labels its two-eighth pickup measure 0, and measure 1 begins on the next downbeat. With MIDI/WAV alone, measure selection assumes full bars.
+Matching MusicXML establishes pickup length and written numbering. For example, the Strauss Rondo labels its two-eighth pickup measure 0, and measure 1 begins on the next downbeat. A short opening MIDI signature can identify a pickup. Matching notation supplies the printed bar numbers.
 
 ## Recorded-performance timing
 
@@ -82,13 +90,13 @@ When MuseScore renders a written caesura as an extra bar of MIDI playback time, 
 
 For an improvised or personal cadenza, choose **Use pedal passages** in Live following and enter the start and return in **Pedal passages…**. Fixed playback also uses these saved stops. Switching modes preserves the saved beats. In written mode, a saved pedal passage starting in a detected cadenza and ending at its orchestral entrance yields to the score. Other saved pedal stops still apply. Accompanied passages keep moving within the global tempo tolerance. See [tempo confidence](docs/following-tempo-confidence.md).
 
-The performance display distinguishes **Holding tempo**, **Waiting for you**, and **Tracking lost**, including with controls hidden. During accompanied playing, a mint **Holding tempo** means the app has recently matched a note and is keeping the current pace. A yellow **Holding tempo** means it is listening for the next matching note. **Tracking lost** appears in red. After preparation or a long written solo rest, the follower gives you 1.5 seconds from the entrance to establish a match. Small timing differences receive gentle position correction, separately limited from the established phrase tempo; see [natural following and rehearsal checks](docs/natural-following-recovery.md). Following needs a monophonic pitched solo staff and a validated linear 4/4 or 6/8 MusicXML mapping. Notes are interpreted in concert pitch, including MusicXML transposition. Waits must land on note attacks; rests and tied continuations cannot supply an entrance pitch.
+The performance display distinguishes **Holding tempo**, **Waiting for you**, and **Tracking lost**, including with controls hidden. During accompanied playing, a mint **Holding tempo** means the app has recently matched a note and is keeping the current pace. A yellow **Holding tempo** means it is listening for the next matching note. **Tracking lost** appears in red. After preparation or a long written solo rest, the follower gives you 1.5 seconds from the entrance to establish a match. Small timing differences receive gentle position correction, separately limited from the established phrase tempo; see [natural following and rehearsal checks](docs/natural-following-recovery.md). Following needs a monophonic pitched solo staff and a validated linear MusicXML mapping in supported meters. Notes are interpreted in concert pitch, including MusicXML transposition. Waits must land on note attacks; rests and tied continuations cannot supply an entrance pitch.
 
 For loose imports, settings are stored in app preferences for the exact MIDI/MusicXML export pair; changed exports require checking and configuring following again. Bounded local problem reports save automatically. For hands-free passage review, set **Save following reports at measures** in **Live following…** to capture the preceding excerpt at each selected measure. Microphone audio is included only if **Include recent audio in diagnostics** is enabled before playing; nothing is uploaded. See [behavior, tests, and current limitations](docs/soloist-following.md), particularly recognition latency and real-instrument testing.
 
 ## Interpretation review
 
-Choose a passage of up to 32 written measures, enable input and record up to 120 seconds. Enter positions in written eighths in 6/8 and quarters in 4/4. Analyze a monophonic solo part or set manual timing endpoints to map the recording to the score. Review uses the conducting patterns saved with the take. Optional clicks follow those pulses. WAV export preserves the original recorded samples. Review the timing and approve it before exporting CSV. Edits revoke approval. Repeated pitches, sustained notes and rests can make alignment ambiguous. Live following and interpretation share sample-timed pitch/articulation analysis; see [beat detection checks and limits](docs/beat-detection-validation.md). MuseScore remains the editable master. Connected rehearsals can preview and keep timing directly; the CSV workflow remains available for manually loaded exports.
+Choose a passage of up to 32 written measures, enable input and record up to 120 seconds. Enter positions in the written units of the selected measure. Analyze a monophonic solo part or set manual timing endpoints to map the recording to the score. Review uses the conducting patterns saved with the take. Optional clicks follow those pulses. WAV export preserves the original recorded samples. Review the timing and approve it before exporting CSV. Edits revoke approval. Repeated pitches, sustained notes and rests can make alignment ambiguous. Live following and interpretation share sample-timed pitch/articulation analysis; see [beat detection checks and limits](docs/beat-detection-validation.md). MuseScore remains the editable master. Connected rehearsals can preview and keep timing directly; the CSV workflow remains available for manually loaded exports.
 
 Read [rehearsal recovery and review](docs/rehearsal-recovery-and-review.md) for
 saved-take history, detected-beat click playback, timing-source labels, and local

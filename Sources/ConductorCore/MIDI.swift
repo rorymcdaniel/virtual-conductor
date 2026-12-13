@@ -31,7 +31,7 @@ public struct TempoSegment: Equatable, Codable, Sendable {
     public let secondsPerQuarter: Double
 }
 
-/// A standard format 0/1 MIDI file with a uniform musical timeline.
+/// A standard format 0/1 MIDI file with a musical timeline.
 public struct MIDIFile: Codable, Sendable {
     public let ppqn: Int
     public let tracks: [MIDITrack]
@@ -45,6 +45,7 @@ public struct MIDIFile: Codable, Sendable {
     public var barMap: WrittenBarMap { writtenBars ?? WrittenBarMap(meter: .fourFour) }
     // Capture the source opening once. Practice edits can replace the tempo timeline.
     private var sourceOpeningBPM: Double?
+    private var sectionTempos: [Double: Double]?
     private static let conductingCrossover = 40.0...50.0
     private var openingDottedQuarterBPM: Double? { sourceOpeningBPM.map { $0 / 1.5 } }
     private var notatedOpeningPattern: ConductingPattern?
@@ -52,10 +53,20 @@ public struct MIDIFile: Codable, Sendable {
         barMap.meter == .sixEight && notatedOpeningPattern == nil && sourceOpeningBPM == nil
     }
     public var openingConductingPattern: ConductingPattern {
-        guard barMap.meter == .sixEight else { return .four }
+        guard barMap.meter == .sixEight else { return defaultPattern(for: barMap.meter, at: 0) }
         if let notatedOpeningPattern { return notatedOpeningPattern }
         guard let openingDottedQuarterBPM else { return .two }
         return openingDottedQuarterBPM < Self.conductingCrossover.lowerBound ? .six : .two
+    }
+
+    func defaultPattern(for meter: ScoreMeter, at quarter: Double) -> ConductingPattern {
+        let bpm = sectionTempos?[quarter] ?? tempo(atQuarter: quarter)
+        switch meter {
+        case .threeFour where bpm >= 180: return .oneBar
+        case .threeEight where bpm < 60: return .threeEighths
+        case .sixEight where bpm < 60: return .six
+        default: return meter.patterns[0]
+        }
     }
 
     public var measureRange: ClosedRange<Int> {
@@ -167,22 +178,36 @@ public struct MIDIFile: Codable, Sendable {
         }
         guard lastTick > 0 else { throw MusicalError("The MIDI file has no musical duration.") }
         let initial = meters[0] ?? .commonTime
-        let changes = meters.sorted { $0.key < $1.key }.filter { $0.value != initial }
-        if let change = changes.first {
-            // MuseScore emits a short opening time signature lasting exactly one
-            // incomplete bar, then the score's 6/8 meter on its first downbeat.
-            let opening = Double(change.key) / Double(division)
-            guard change.value.scoreMeter == .sixEight, opening < ScoreMeter.sixEight.quartersPerBar,
-                  abs(initial.quarters - opening) <= 0.5 / Double(division),
-                  meters.allSatisfy({ tick, meter in tick < change.key ? meter == initial : meter == change.value }) else {
-                throw MusicalError("Changing time signatures are unsupported.")
-            }
-            renderedOpeningQuarters = opening
-            writtenBars = WrittenBarMap(meter: .sixEight)
-        } else {
-            guard let meter = initial.scoreMeter else { throw MusicalError("Choose a score in uniform 4/4 or 6/8.") }
-            writtenBars = WrittenBarMap(meter: meter)
+        let events = meters.sorted { $0.key < $1.key }
+        var opening = initial.scoreMeter
+        // MuseScore can encode the pickup as a short, otherwise unsupported signature.
+        if opening == nil, let next = events.first(where: { $0.value != initial }),
+           let full = next.value.scoreMeter, initial.quarters > 0, initial.quarters < full.quartersPerBar,
+           abs(initial.quarters * Double(division) - Double(next.key)) <= 0.5 {
+            renderedOpeningQuarters = Double(next.key) / Double(division)
+            opening = full
         }
+        guard let opening else { throw MusicalError("Unsupported opening time signature.") }
+        let pickup = renderedOpeningQuarters ?? 0
+        var current = opening
+        var anchor = pickup
+        var measure = 1
+        var changes: [WrittenBarMap.Change] = []
+        for (tick, signature) in events {
+            let quarter = Double(tick) / Double(division)
+            guard quarter >= pickup else { continue }
+            guard let meter = signature.scoreMeter else { throw MusicalError("Unsupported time signature.") }
+            guard meter != current else { continue }
+            let bars = ((quarter - anchor) / current.quartersPerBar).rounded()
+            guard bars > 0, abs(anchor + bars * current.quartersPerBar - quarter) <= 0.5 / Double(division) else {
+                throw MusicalError("A time signature changes inside a measure.")
+            }
+            measure += Int(bars)
+            changes.append(.init(measure: measure, quarter: quarter, meter: meter))
+            current = meter
+            anchor = quarter
+        }
+        writtenBars = WrittenBarMap(meter: opening, pickupQuarters: pickup, firstMeasure: pickup > 0 ? 0 : 1, changes: changes)
         sourceOpeningBPM = tempos[0].map { 60_000_000 / Double($0) }
         if tempos[0] == nil { tempos[0] = 500_000 }
         tracks = parsedTracks
@@ -198,6 +223,11 @@ public struct MIDIFile: Codable, Sendable {
         segments = timeline
         let raw = Double(lastTick) / Double(division), nearest = raw.rounded()
         endQuarter = abs(raw - nearest) <= 1.001 / Double(division) ? nearest : raw
+        sectionTempos = [:]
+        for quarter in [0] + changes.map(\.quarter) {
+            let bpm = tempo(atQuarter: quarter)
+            sectionTempos?[quarter] = bpm
+        }
         // A one-tick file may round to zero in the reference; reject it here
         // because a nonpositive score cannot produce a conducting position.
         guard endQuarter > 0 else { throw MusicalError("The MIDI file has no musical duration.") }
@@ -237,11 +267,8 @@ private struct MIDIMeter: Equatable {
     static let commonTime = MIDIMeter(numerator: 4, denominatorPower: 2)
     var quarters: Double { Double(numerator) * 4 / pow(2, Double(denominatorPower)) }
     var scoreMeter: ScoreMeter? {
-        switch (numerator, denominatorPower) {
-        case (4, 2): .fourFour
-        case (6, 3): .sixEight
-        default: nil
-        }
+        guard denominatorPower <= 3 else { return nil }
+        return ScoreMeter.matching(numerator, 1 << denominatorPower)
     }
 }
 
@@ -395,6 +422,7 @@ public extension MIDIFile {
     private init(source: MIDIFile, timeline: [TempoSegment], tracks: [MIDITrack]? = nil, end: Double? = nil) {
         notatedOpeningPattern = source.notatedOpeningPattern
         sourceOpeningBPM = source.sourceOpeningBPM
+        sectionTempos = source.sectionTempos
         renderedOpeningQuarters = source.renderedOpeningQuarters
         writtenBars = source.writtenBars
         ppqn = source.ppqn; self.tracks = tracks ?? source.tracks; endQuarter = end ?? source.endQuarter; segments = timeline

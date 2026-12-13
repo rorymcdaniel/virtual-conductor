@@ -33,9 +33,9 @@ struct SavedTake: Codable, Identifiable, Sendable {
               bars.firstMeasure >= 0, bars.firstMeasure < Int.max / 2 else { return false }
         return version == 1 && sampleRate.isFinite && (1...384000).contains(sampleRate) && sampleCount > 0 &&
         Double(sampleCount) / sampleRate <= 120.1 && range.start.isFinite && range.end.isFinite &&
-        range.start >= 0 && range.end > range.start && range.end - range.start <= 32 * bars.meter.quartersPerBar && range.end < Double(Int.max / 4) &&
+        range.start >= 0 && range.end < Double(Int.max / 4) && bars.fitsRecordingLimit(start: range.start, end: range.end) &&
         created.timeIntervalSince1970.isFinite && abs(created.timeIntervalSince1970) < 32_503_680_000 &&
-        manualStart.isFinite && manualEnd.isFinite && beats.count <= 1 + 32 * bars.meter.writtenBeatsPerBar && beats.allSatisfy { $0.time.isFinite && $0.quarter.isFinite && $0.quarter >= range.start && $0.quarter <= range.end } &&
+        manualStart.isFinite && manualEnd.isFinite && beats.count <= 1 + 32 * 9 && beats.allSatisfy { $0.time.isFinite && $0.quarter.isFinite && $0.quarter >= range.start && $0.quarter <= range.end } &&
         zip(beats, beats.dropFirst()).allSatisfy { $0.quarter < $1.quarter }
     }
     func title(for midi: MIDIFile) -> String {

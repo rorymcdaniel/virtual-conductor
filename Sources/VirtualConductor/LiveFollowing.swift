@@ -551,7 +551,8 @@ extension InputCapture: FollowingInput {}
     private func followReturnPulse(at index: Int, quarter: Double, prepared: PreparedPerformance) {
         guard let candidate = waitReturn, let cue = candidate.cueTime else { return }
         let elapsedQuarters = quarter - candidate.quarter
-        let bar = prepared.midi.barMap.meter.quartersPerBar
+        let bars = prepared.midi.barMap
+        let bar = bars.meter(at: bars.measure(atQuarter: candidate.quarter)).quartersPerBar
         guard elapsedQuarters > 0, elapsedQuarters <= bar, prepared.manualTempo == nil,
               !prepared.practice.isFixed(atQuarter: quarter), !tracker.hasReliableTempo else {
             waitReturn = nil; return

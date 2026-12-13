@@ -136,11 +136,14 @@ final class PreparedPerformance {
             let firstSample = max(0, -offset)
             let endSample = min(Int(rate * 0.04), Int(last - first) - offset)
             guard firstSample < endSample else { continue }
-            let downbeat = click.beat == 0
+            let pattern = timing.pattern(atQuarter: click.quarter)
+            let secondary = (pattern == .threeTwo && click.beat == 3) || (pattern == .twoThree && click.beat == 2)
+                || (pattern == .nine && click.beat.isMultiple(of: 3)) || (pattern == .sixQuarters && click.beat == 3)
+            let frequency = click.beat == 0 ? 1000.0 : (secondary ? 875.0 : 750.0)
             for i in firstSample..<endSample {
                 let t = Double(i)/rate
                 let gain = t < 0.002 ? 0.0001 * pow(600, t/0.002) : 0.06 * pow(0.0001/0.06, min(1,(t-0.002)/0.033))
-                dest[offset+i] = Float(sin(2 * .pi * (downbeat ? 1000 : 750) * t) * gain)
+                dest[offset+i] = Float(sin(2 * .pi * frequency * t) * gain)
             }
         }
         return AudioSegment(position: position, end: end, music: music, clicks: clicks)
