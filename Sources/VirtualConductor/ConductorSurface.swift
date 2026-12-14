@@ -45,9 +45,11 @@ struct ConductorSurface: NSViewRepresentable {
         if snapshot.state == .running { status = p?.leadIn == true ? "Preparatory gesture" : p?.preparing == true ? "Preparation" : p?.ended == true ? "Finishing audio" : "Performing" }
         else { status = snapshot.state.rawValue.capitalized }
         let detail: String
-        if let timing = snapshot.timing, let p, let measure = p.measure, !p.preparing, !timing.midi.barMap.changes.isEmpty {
+        if let timing = snapshot.timing, let p, !active || !p.leadIn {
+            let measure = active ? p.measure ?? timing.startMeasure : timing.startMeasure
             let meter = timing.midi.barMap.meter(at: measure)
-            detail = "\(status) · \(meter.label) · \(p.pattern.label)"
+            let pattern = active ? p.pattern : timing.pattern(atMeasure: measure)
+            detail = "\(status) · \(meter.label) · \(pattern.label)"
         } else { detail = status }
         text(detail,y:min(82,h*0.20),size:14,color:.secondaryLabelColor)
         if snapshot.state == .waiting {

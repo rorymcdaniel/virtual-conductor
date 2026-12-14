@@ -24,9 +24,26 @@ Fast triple time can use a single downbeat and rebound. In compound time, give t
 
 The examples below use one-based bar order in the main score. They are musical interpretations of the source files.
 
-- **01 English Carol Medley** moves from half note = 120 in 2/2 to dotted half = 120 in 3/4 at bar 24. One beat per 3/4 bar preserves that pulse. The 6/8 at bar 63 lasts just one bar before 2/2 returns.
+- **01 English Carol Medley** moves from half note = 120 in 2/2 to dotted half = 120 in 3/4 at bar 24. One beat per 3/4 bar preserves that pulse. Bars 40–50 are in 6/8. Cut time returns at bar 51. The first ending at bar 63 uses 6/8 again before the repeat to bar 44. The second ending at bar 64 is in 2/2.
 - **05b Lo! How a Rose E’er Blooming** marks half note = 56. Three half-note strokes on quarters 1, 3 and 5 make that marking visible through the 6/4 bars. This is a score-specific reading. The conventional 6/4 grouping places two dotted halves on 1 and 4. [LilyPond Music Glossary, hemiola](https://lilypond.org/doc/v2.24/Documentation/music-glossary.pdf#page=40) · [Ohio State conducting analysis with an example of 6/4 in three](https://etd.ohiolink.edu/acprod/odb_etd/ws/send_file/send?accession=osu1588781838113734&disposition=inline#page=117)
 - **06 Huron Carol** uses 5/4 at bars 10, 21, 32, 43 and 50. The upper line at bar 10 gives six eighths followed by a half note. Similar divisions recur across the parts, suggesting 3+2 with a secondary emphasis on quarter 4. The bass at bar 10 outlines 2+3, so five clear quarters help both groups.
 - **08 Bring a Torch, Jeannette, Isabella** explicitly requests one beat per bar at dotted quarter = 60. **19 We Wish You a Merry Christmas** marks dotted quarter = 80, also suggesting one in 3/8.
 - **11 Sussex Carol** inserts 9/8 at bars 20, 35, 57, 59 and 61. Add a third dotted-quarter stroke on eighth 7 and return to two next bar.
 - **10 I Saw Three Ships** opens with one eighth in 6/8. **15 Have Yourself a Merry Little Christmas** opens with one quarter in 4/4. These pickups occupy the last written subdivision of their nominal bars, with the first full downbeat immediately after.
+
+## Checking saved rehearsals
+
+The early quintet imports used uniform 4/4 or 6/8 to work around the meters available then. Some paired two written bars into one playback bar. Changing the gesture alone cannot restore those barlines. Use the original MIDI timing and matching MusicXML with one measure per performed bar. Keep the original horn-free audio aligned with the pickup. For *Have Yourself a Merry Little Christmas*, use the unpadded recording so that the opening quarter falls on beat four of measure 0.
+
+For *English Carol Medley*, the recording plays written bars 1–39, 24–63, 44–62, 64–68, 1–21 and 69–75. The conductor counts 131 measures and changes meter at these playback numbers.
+
+| Playback measures | Written meter | Gesture |
+| --- | --- | --- |
+| 1–23 | 2/2 | Two halves |
+| 24–55 | 3/4 | One dotted half |
+| 56–66 | 6/8 | Two dotted quarters |
+| 67–78 | 2/2 | Two halves |
+| 79–86 | 6/8 | Two dotted quarters |
+| 87–131 | 2/2 | Two halves |
+
+*O Come, O Come, Emmanuel* repeats measures 33–39 after the first 39. With these repeats, the 20 rehearsals contain 1,281 playback measures. Compare every staff against that order, including the two pickups, and check that each full measure starts on a conducted downbeat.
