@@ -374,7 +374,19 @@ public extension MIDIFile {
         return remaining
     }
 
-    func applyingTempoMarks(_ marks: [PracticeTempoMark], boundaries: Set<Double>, deleted: Set<Double> = []) throws -> MIDIFile {
+    func applyingTempoMarks(_ marks: [PracticeTempoMark], boundaries: Set<Double>, deleted: Set<Double> = [],
+                            speedPercent: Int = 100) throws -> MIDIFile {
+        guard (50...150).contains(speedPercent) else { throw MusicalError("Choose a practice speed from 50% to 150%.") }
+        if speedPercent != 100 {
+            // Scale the completed map, including rendered pauses. The WAV and
+            // written positions remain on the original transport timeline.
+            let base = try applyingTempoMarks(marks, boundaries: boundaries, deleted: deleted)
+            let rate = Double(speedPercent) / 100
+            let scaled = base.segments.map {
+                TempoSegment(quarter: $0.quarter, seconds: $0.seconds / rate, secondsPerQuarter: $0.secondsPerQuarter / rate)
+            }
+            return MIDIFile(source: base, timeline: scaled)
+        }
         guard !marks.isEmpty || !deleted.isEmpty else { return self }
         var local: [Double: Double] = [:]
         for mark in marks {

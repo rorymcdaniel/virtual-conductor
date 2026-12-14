@@ -19,11 +19,14 @@ final class PreparedPerformance {
     let segments: [AudioSegment]
     var duration: Double { Double(source.frameLength) / source.format.sampleRate }
     var end: Double { timing.performanceTime(scoreSeconds: max(duration, midi.duration)) }
-    init(midi: MIDIFile, source: AVAudioPCMBuffer, preparation: Int, passages: [CadenzaPassage], startMeasure: Int? = nil, tempoMarks: [PracticeTempoMark] = [], tempoBoundaries: Set<Double>? = nil, deletedTempos: Set<Double> = [], patternEdits: ConductingPatternEdits = .init()) throws {
+    init(midi: MIDIFile, source: AVAudioPCMBuffer, preparation: Int, passages: [CadenzaPassage], startMeasure: Int? = nil,
+         tempoMarks: [PracticeTempoMark] = [], tempoBoundaries: Set<Double>? = nil, deletedTempos: Set<Double> = [],
+         speedPercent: Int = 100, patternEdits: ConductingPatternEdits = .init()) throws {
         self.midi = midi; self.source = source
         let timing = try PerformanceTiming(midi: midi, preparatoryMeasures: preparation, startMeasure: startMeasure, patternEdits: patternEdits)
         self.timing = timing
-        practice = try PracticeTempo(timing: timing, marks: tempoMarks, boundaries: tempoBoundaries ?? midi.practiceTempoBoundaries(score: nil), deleted: deletedTempos)
+        practice = try PracticeTempo(timing: timing, marks: tempoMarks, boundaries: tempoBoundaries ?? midi.practiceTempoBoundaries(score: nil),
+                                     deleted: deletedTempos, speedPercent: speedPercent)
         let compiled = try compileCadenzas(passages, midi: midi, audioDuration: Double(source.frameLength) / source.format.sampleRate)
             .filter { $0.returnQuarter > timing.startQuarter }
         self.passages = compiled
@@ -39,7 +42,7 @@ final class PreparedPerformance {
                     source replacement: AVAudioPCMBuffer? = nil, patternEdits: ConductingPatternEdits? = nil) throws -> PreparedPerformance {
         try PreparedPerformance(midi: midi, source: replacement ?? source, preparation: preparation, passages: passages,
                                 startMeasure: startMeasure, tempoMarks: practice.marks, tempoBoundaries: practice.boundaries,
-                                deletedTempos: practice.deleted, patternEdits: patternEdits ?? timing.patternEdits)
+                                deletedTempos: practice.deleted, speedPercent: practice.speedPercent, patternEdits: patternEdits ?? timing.patternEdits)
     }
 
     func playbackRate(at position: Double, followingRate: Double = 1) -> Double {

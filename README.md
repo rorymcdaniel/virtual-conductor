@@ -70,6 +70,12 @@ It creates a separate timed MuseScore score, horn-free accompaniment, and matchi
 exports for this app, with a local listening review and correctable landmarks.
 WAV and matching MusicXML are the tested inputs; live following can remain off.
 
+## Whole-piece practice speed
+
+Before starting or while paused, use **Speed** beside the playback controls to choose 50–150%. At 75%, a passage at ♩ = 120 plays at ♩ = 90. Preparation, clicks, accompaniment and the baton follow the same percentage through tempo changes. The conducting pattern stays the same. Use the circular arrow beside the slider to return to 100%.
+
+Each revision remembers its speed. **Set tempo…** shows and accepts BPM at the current speed. For example, entering 60 at 75% gives you 80 when you return to 100%. Fixed markings also scale with the slider and stay fixed during live following. Changing speed leaves the source files and your markings intact.
+
 ## Live soloist following
 
 Load matching MusicXML with the MIDI and accompaniment WAV, then choose **Live following…**. Select the solo staff and microphone, enable following, and add any explicit wait points by measure and beat. Use **Check microphone** and play one steady note to confirm the selected input hears its concert pitch. The dialog also shows the expected concert pitch for each wait point. Save and start playback using headphones. The tempo tolerance defaults to ±10% and is configurable globally.

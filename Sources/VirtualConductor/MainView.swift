@@ -235,10 +235,34 @@ struct MainView: View {
         }
     }
 
+    private func setSpeed(_ percent: Int) {
+        do { try model.setPracticeSpeed(percent) }
+        catch { model.message = error.localizedDescription }
+    }
+
+    private var practiceSpeed: some View {
+        let percent = model.prepared?.practice.speedPercent ?? 100
+        return HStack(spacing: 8) {
+            Text("Speed \(percent)%").monospacedDigit().frame(width: 87, alignment: .trailing)
+            Slider(value: Binding(get: { Double(percent) }, set: { setSpeed(Int($0.rounded())) }),
+                   in: 50...150, step: 1)
+                .frame(width: 140)
+                .accessibilityLabel("Whole-piece practice speed")
+                .accessibilityValue("\(percent) percent")
+                .help("Scale the count-in and every tempo in this revision")
+            Button { setSpeed(100) } label: { Image(systemName: "arrow.counterclockwise") }
+                .disabled(percent == 100)
+                .accessibilityLabel("Restore 100% practice speed")
+                .help("Restore 100% and keep local tempo markings")
+        }.disabled(!editable)
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
                 transportButtons
+                Spacer()
+                practiceSpeed
                 Spacer()
                 Toggle("Clicks", isOn: $model.clicks).toggleStyle(.checkbox)
                 Toggle("Guide", isOn: $model.guide).toggleStyle(.checkbox)

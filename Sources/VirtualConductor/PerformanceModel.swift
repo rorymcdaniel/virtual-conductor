@@ -538,7 +538,7 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                         }
                         edits = carried
                     }
-                    _ = try result.midi.applyingTempoMarks(edits.marks, boundaries: boundaries, deleted: edits.deleted)
+                    _ = try result.midi.applyingTempoMarks(edits.marks, boundaries: boundaries, deleted: edits.deleted, speedPercent: edits.speedPercent ?? 100)
                 } catch {
                     if version != nil && importedSolo == nil { throw error }
                     edits = .init()
@@ -566,7 +566,12 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
                 let values = saved, tempoEdits = edits, patterns = patternEdits
                 let range = result.midi.measureRange
                 let selected = min(max(start ?? range.lowerBound, range.lowerBound), range.upperBound)
-                let new = try await Task.detached { try PreparedPerformance(midi:result.midi,source:result.source,preparation:prep,passages:values,startMeasure:selected,tempoMarks:tempoEdits.marks,tempoBoundaries:boundaries,deletedTempos:tempoEdits.deleted,patternEdits:patterns) }.value
+                let new = try await Task.detached {
+                    try PreparedPerformance(midi: result.midi, source: result.source, preparation: prep, passages: values,
+                                            startMeasure: selected, tempoMarks: tempoEdits.marks, tempoBoundaries: boundaries,
+                                            deletedTempos: tempoEdits.deleted, speedPercent: tempoEdits.speedPercent ?? 100,
+                                            patternEdits: patterns)
+                }.value
                 guard token == run else { return }
                 var candidate = scorePreparation
                 candidate.finishLoading(result.score, generation: scoreToken)
@@ -751,13 +756,23 @@ enum PerformanceState: String { case empty, loading, ready, starting, running, p
         message = "Conducting pattern saved."
     }
 
+    func setPracticeSpeed(_ percent: Int) throws {
+        guard let prepared else { throw MusicalError("Open a rehearsal to change its speed.") }
+        var edits = prepared.practice.edits
+        edits.speedPercent = percent
+        try saveTempoEdits(edits)
+        prepared.manualTempo = nil
+        message = "Practice speed saved at \(percent)% for the whole piece."
+    }
+
     func saveTempoMarks(_ marks: [PracticeTempoMark]) throws {
         try saveTempoEdits(.init(marks: marks, deleted: prepared?.practice.deleted ?? []))
     }
 
     func saveTempoEdits(_ edits: PracticeTempo.Edits) throws {
         guard !locked, let prepared, !fingerprint.isEmpty else { throw MusicalError("Pause playback before editing practice tempo.") }
-        let updated = try PracticeTempo(timing: prepared.timing, marks: edits.marks, boundaries: prepared.practice.boundaries, deleted: edits.deleted)
+        let updated = try PracticeTempo(timing: prepared.timing, marks: edits.marks, boundaries: prepared.practice.boundaries, deleted: edits.deleted,
+                                        speedPercent: edits.speedPercent ?? prepared.practice.speedPercent)
         let data = try JSONEncoder().encode(updated.edits)
         defaults.set(data, forKey: "practice-tempos-" + (activeVersion?.settingsKey ?? fingerprint))
         objectWillChange.send()

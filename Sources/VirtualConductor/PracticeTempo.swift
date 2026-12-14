@@ -7,7 +7,9 @@ struct PracticeTempo {
     struct Edits: Codable {
         var marks: [PracticeTempoMark] = []
         var deleted: Set<Double> = []
-        var isEmpty: Bool { marks.isEmpty && deleted.isEmpty }
+        // Absent in rehearsals saved before whole-piece practice speed.
+        var speedPercent: Int?
+        var isEmpty: Bool { marks.isEmpty && deleted.isEmpty && (speedPercent ?? 100) == 100 }
 
         func carried(to midi: MIDIFile, boundaries: Set<Double>) -> Edits {
             let withinScore = marks.filter { $0.quarter < midi.endQuarter }
@@ -15,10 +17,10 @@ struct PracticeTempo {
             func fits(_ marks: [PracticeTempoMark], _ deleted: Set<Double>) -> Bool {
                 (try? midi.applyingTempoMarks(marks, boundaries: boundaries, deleted: deleted)) != nil
             }
-            if fits(withinScore, deletions) { return Edits(marks: withinScore, deleted: deletions) }
+            if fits(withinScore, deletions) { return Edits(marks: withinScore, deleted: deletions, speedPercent: speedPercent) }
             // Later marks bound earlier ones. Keep fitting instructions when
             // one passage exceeds the time-stretch range of the edited audio.
-            var kept = Edits()
+            var kept = Edits(speedPercent: speedPercent)
             for mark in withinScore.sorted(by: { $0.quarter > $1.quarter }) {
                 let candidate = [mark] + kept.marks
                 if fits(candidate, []) { kept.marks = candidate }
@@ -31,6 +33,8 @@ struct PracticeTempo {
         }
     }
 
+    let speedPercent: Int
+    var speed: Double { Double(speedPercent) / 100 }
     let marks: [PracticeTempoMark]
     let deleted: Set<Double>
     let boundaries: Set<Double>
@@ -39,13 +43,15 @@ struct PracticeTempo {
     let planned: MIDIFile
     let timing: PerformanceTiming
 
-    init(timing: PerformanceTiming, marks: [PracticeTempoMark], boundaries: Set<Double>, deleted: Set<Double> = []) throws {
+    init(timing: PerformanceTiming, marks: [PracticeTempoMark], boundaries: Set<Double>, deleted: Set<Double> = [],
+         speedPercent: Int = 100) throws {
+        self.speedPercent = speedPercent
         self.deleted = deleted
         self.timing = timing
         self.marks = marks.sorted { $0.quarter < $1.quarter }
         self.boundaries = boundaries
         remainingBoundaries = timing.midi.remainingTempoBoundaries(boundaries, deleted: deleted)
-        planned = try timing.midi.applyingTempoMarks(marks, boundaries: boundaries, deleted: deleted)
+        planned = try timing.midi.applyingTempoMarks(marks, boundaries: boundaries, deleted: deleted, speedPercent: speedPercent)
         let stops = remainingBoundaries.union(marks.map(\.quarter)).sorted()
         fixedPassages = marks.filter { $0.fixed == true }.map { mark in
             mark.quarter..<(stops.first { $0 > mark.quarter } ?? timing.midi.endQuarter)
@@ -78,7 +84,7 @@ struct PracticeTempo {
         return result
     }
 
-    var edits: Edits { Edits(marks: marks, deleted: deleted) }
+    var edits: Edits { Edits(marks: marks, deleted: deleted, speedPercent: speedPercent) }
 
     func hasFollowingSteps(_ entry: Entry) -> Bool {
         let stop = nextMark(after: entry.quarter) ?? planned.endQuarter
@@ -100,7 +106,7 @@ struct PracticeTempo {
         }
         let scoreLocations = boundaries.union(timing.midi.segments.map(\.quarter))
         return Edits(marks: marks.filter { !positions.contains($0.quarter) },
-                     deleted: deleted.union(positions.intersection(scoreLocations)))
+                     deleted: deleted.union(positions.intersection(scoreLocations)), speedPercent: speedPercent)
     }
 
     func nextMark(after q: Double) -> Double? {
@@ -117,7 +123,7 @@ struct PracticeTempo {
     func isFixed(atQuarter q: Double) -> Bool { fixedPassages.contains { $0.contains(q) } }
 
     func sourceRate(at position: Double) -> Double {
-        guard !marks.isEmpty || !deleted.isEmpty else { return 1 }
+        guard !marks.isEmpty || !deleted.isEmpty else { return speed }
         let q = quarter(at: position)
         return bpm(atQuarter: q) / timing.midi.tempo(atQuarter: q)
     }

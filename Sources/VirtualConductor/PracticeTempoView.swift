@@ -41,6 +41,10 @@ struct PracticeTempoView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Practice tempo").font(.title2.bold())
             if let practice = model.prepared?.practice {
+                if practice.speedPercent != 100 {
+                    Text("BPM values include \(practice.speedPercent)% practice speed. New markings scale with future speed changes.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 TempoMapView(entries: practice.entries, midi: practice.planned, selected: quarter, select: select,
                              delete: { entry, includeSteps in
                                  changeMap(practice.deleting(entry, includingTempoSteps: includeSteps))
@@ -95,7 +99,7 @@ struct PracticeTempoView: View {
                         error = "Enter a written position in this score and a tempo in quarter notes per minute."
                         return
                     }
-                    save(practice.marks.filter { $0.quarter != q } + [PracticeTempoMark(quarter: q, bpm: value, fixed: fixed)])
+                    save(practice.marks.filter { $0.quarter != q } + [PracticeTempoMark(quarter: q, bpm: value / practice.speed, fixed: fixed)])
                 }.keyboardShortcut(.defaultAction)
             }
         }

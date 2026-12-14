@@ -131,6 +131,44 @@ final class PracticeTempoTests: XCTestCase {
         XCTAssertEqual(removed.bpm(atQuarter: 2), midi.tempo(atQuarter: 2))
     }
 
+    @MainActor func testWholePieceSpeedFollowsTheTempoMapAndStaysWithTheRevision() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let midi = root.appendingPathComponent("practice.mid"), wav = root.appendingPathComponent("practice.wav")
+        try rampMIDI().write(to: midi)
+        try Interpretation.encodeWAV(samples: Array(repeating: 0, count: 8000), sampleRate: 8000).write(to: wav)
+        let model = PerformanceModel(defaults: defaults, versionRoot: root)
+        model.outputMissing = true
+        await model.load(midi: midi, wav: wav, newVersionName: "Practice")?.value
+        let first = try XCTUnwrap(model.activeVersion)
+        let marks = [PracticeTempoMark(quarter: 8, bpm: 80, fixed: true)]
+        try model.saveTempoMarks(marks)
+        try model.setPracticeSpeed(75)
+        let prepared = try XCTUnwrap(model.prepared)
+        XCTAssertEqual(prepared.playbackRate(at: 0), 0.75, accuracy: 1e-8)
+        XCTAssertEqual(prepared.practice.bpm(atQuarter: 0), 90, accuracy: 1e-8)
+        XCTAssertEqual(prepared.practice.bpm(atQuarter: 4), 75, accuracy: 1e-8)
+        XCTAssertEqual(prepared.practice.bpm(atQuarter: 8), 60, accuracy: 1e-8)
+        let fixed = prepared.timing.performanceTime(scoreSeconds: prepared.midi.seconds(atQuarter: 9))
+        XCTAssertEqual(prepared.playbackRate(at: fixed, followingRate: 1.1), 0.6, accuracy: 1e-8)
+        XCTAssertTrue(model.chooseStartMeasure("2"))
+        while model.state == .loading { await Task.yield() }
+        XCTAssertEqual(model.prepared?.practice.speedPercent, 75)
+        await model.load(midi: midi, wav: wav, newVersionName: "Concert")?.value
+        XCTAssertEqual(model.prepared?.practice.speedPercent, 100)
+        model.selectVersion(first)
+        while model.state == .loading { await Task.yield() }
+        XCTAssertEqual(model.prepared?.practice.speedPercent, 75)
+        try model.setPracticeSpeed(100)
+        XCTAssertEqual(model.prepared?.practice.marks, marks)
+        XCTAssertEqual(model.prepared?.practice.bpm(atQuarter: 8), 80)
+        XCTAssertEqual(model.prepared?.playbackRate(at: 0), 1)
+    }
+
     private func rampMIDI(finalTempo: Int = 600_000) -> Data {
         var track: [UInt8] = []
         for (i, us) in [500_000, 525_000, 550_000, 575_000, finalTempo].enumerated() {
