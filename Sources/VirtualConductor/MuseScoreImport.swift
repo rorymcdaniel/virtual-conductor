@@ -4,19 +4,14 @@ import ConductorCore
 enum ScoreProcess {
     static let museScore = URL(fileURLWithPath: "/Applications/MuseScore 4.app/Contents/MacOS/mscore")
 
-    static func run(_ executable: URL, _ arguments: [String], log: URL, output: URL? = nil) async throws {
+    static func run(_ executable: URL, _ arguments: [String], log: URL) async throws {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
-        func open(_ url: URL) throws -> FileHandle {
-            FileManager.default.createFile(atPath: url.path, contents: nil)
-            return try FileHandle(forWritingTo: url)
-        }
-        let errors = try open(log)
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let errors = try FileHandle(forWritingTo: log)
         defer { try? errors.close() }
-        let result = try output.map(open)
-        defer { try? result?.close() }
-        process.standardOutput = result ?? errors
+        process.standardOutput = errors
         process.standardError = errors
         try Task.checkCancellation()
         try process.run()
@@ -71,18 +66,16 @@ extension ImportedSolo {
 /// One immutable input snapshot owns the roster and all three exports until
 /// the library copies them into a published revision.
 final class MuseScoreImport {
-    let parts: [ImportedSolo]
+    private let score: SoloStaffScore
+    var parts: [ImportedSolo] { score.parts }
     let piece: ScorePiece
     let files: RehearsalFiles
     private let directory: URL
-    private static var helper: URL {
-        Bundle.module.url(forResource: "solo_staff", withExtension: "py", subdirectory: "MuseScore")!
-    }
 
-    private init(directory: URL, files: RehearsalFiles, parts: [ImportedSolo], piece: ScorePiece) {
+    private init(directory: URL, files: RehearsalFiles, score: SoloStaffScore, piece: ScorePiece) {
         self.directory = directory
         self.files = files
-        self.parts = parts
+        self.score = score
         self.piece = piece
     }
 
@@ -98,12 +91,8 @@ final class MuseScoreImport {
                                        musicXML: directory.appendingPathComponent("score.musicxml"))
             try FileManager.default.copyItem(at: source.resolvingSymlinksInPath(), to: files.score)
             try await export(files.score, to: files.musicXML)
-            let roster = directory.appendingPathComponent("parts.json")
-            try await ScoreProcess.run(URL(fileURLWithPath: "/usr/bin/python3"),
-                                       [helper.path, files.score.path, files.musicXML.path],
-                                       log: directory.appendingPathComponent("parts.log"), output: roster)
-            let parts = try JSONDecoder().decode([ImportedSolo].self, from: Data(contentsOf: roster))
-            return MuseScoreImport(directory: directory, files: files, parts: parts,
+            let score = try SoloStaffScore(score: files.score, reference: files.musicXML)
+            return MuseScoreImport(directory: directory, files: files, score: score,
                                    piece: .suggested(for: files.musicXML, fallback: source))
         } catch {
             try? FileManager.default.removeItem(at: directory)
@@ -112,11 +101,9 @@ final class MuseScoreImport {
     }
 
     func render(_ solo: ImportedSolo) async throws {
-        guard parts.contains(solo) else { throw MusicalError("Choose a solo staff from this score.") }
         let working = directory.appendingPathComponent("muted.mscz")
-        try await ScoreProcess.run(URL(fileURLWithPath: "/usr/bin/python3"),
-                                   [Self.helper.path, files.score.path, files.musicXML.path, String(solo.staff), working.path],
-                                   log: directory.appendingPathComponent("mute.log"))
+        try Task.checkCancellation()
+        try score.writeMutedCopy(for: solo, to: working)
         try await Self.export(files.score, to: files.midi)
         try await Self.export(working, to: files.wav)
     }

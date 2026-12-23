@@ -1,4 +1,5 @@
 import XCTest
+import ZIPFoundation
 import AVFoundation
 @testable import VirtualConductor
 import ConductorCore
@@ -29,6 +30,38 @@ import ConductorCore
                                              uniquePreviousName: nil), reordered)
         XCTAssertNil(ImportedSolo.previous(in: [horn(1, nil), horn(2, nil)], saved: nil, uniquePreviousName: "Horn"))
         XCTAssertNil(ImportedSolo.previous(in: [horn(1, "replacement")], saved: original, uniquePreviousName: "Horn"))
+    }
+
+    func testAlternateSoloPartsProduceIndependentAccompaniments() throws {
+        let score = try XCTUnwrap(Bundle.module.url(forResource: "Solo rehearsal", withExtension: "mscz", subdirectory: "Fixtures"))
+        let original = try Data(contentsOf: score)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let reference = folder.appendingPathComponent("score.musicxml")
+        let ids = ["horn", "orchestra", "violin", "piano"]
+        let list = ids.map { "<score-part id='\($0)'/>" }.joined()
+        let bodies = ids.map { "<part id='\($0)'/>" }.joined()
+        try "<score-partwise><part-list>\(list)</part-list>\(bodies)</score-partwise>".write(
+            to: reference, atomically: true, encoding: .utf8)
+        let draft = try SoloStaffScore(score: score, reference: reference)
+        XCTAssertEqual(draft.parts.map(\.referenceID), ["horn", "orchestra", "violin"])
+        let destination = folder.appendingPathComponent("muted.mscz")
+        for solo in draft.parts {
+            try draft.writeMutedCopy(for: solo, to: destination)
+            let archive = try Archive(url: destination, accessMode: .read)
+            var data = Data()
+            _ = try archive.extract(XCTUnwrap(archive["solo-fixture.mscx"])) { data.append($0) }
+            let document = try XMLDocument(data: data)
+            let silenced = try document.nodes(forXPath: "//Score/Staff[.//Note/play='0']/@id")
+            XCTAssertEqual(silenced.compactMap(\.stringValue), [String(solo.staff)])
+            let remaining = try document.nodes(forXPath: "//Score/Staff[@id='\(solo.staff)']//Note[not(play='0')]")
+            XCTAssertTrue(remaining.isEmpty)
+        }
+        XCTAssertEqual(try Data(contentsOf: score), original)
+        try "<score-partwise><part-list>\(list)</part-list></score-partwise>".write(
+            to: reference, atomically: true, encoding: .utf8)
+        XCTAssertThrowsError(try SoloStaffScore(score: score, reference: reference))
     }
 
     func testRealScoreLibraryImportAndReopen() async throws {
@@ -98,19 +131,25 @@ import ConductorCore
         try model.saveFollowing(config, tolerance: 10)
         try model.saveTempoMarks([PracticeTempoMark(quarter: 0, bpm: 90)])
         let edited = root.appendingPathComponent("Edited.mscz")
-        let editMix = """
-        import json, sys, zipfile
-        with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], 'w') as dst:
-            for entry in src.infolist():
-                data = src.read(entry)
-                if entry.filename == 'audiosettings.json':
-                    audio = json.loads(data)
-                    next(t for t in audio['tracks'] if t['partId'] == '2')['out']['volumeDb'] -= 12
-                    data = json.dumps(audio).encode()
-                dst.writestr(entry, data)
-        """
-        try await ScoreProcess.run(URL(fileURLWithPath: "/usr/bin/python3"), ["-c", editMix, source.path, edited.path],
-                                   log: root.appendingPathComponent("edit.log"))
+        try FileManager.default.copyItem(at: source, to: edited)
+        do {
+            let archive = try Archive(url: edited, accessMode: .update)
+            let entry = try XCTUnwrap(archive["audiosettings.json"])
+            var data = Data()
+            _ = try archive.extract(entry) { data.append($0) }
+            var mix = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            var tracks = try XCTUnwrap(mix["tracks"] as? [[String: Any]])
+            let index = try XCTUnwrap(tracks.firstIndex { $0["partId"] as? String == "2" })
+            var output = try XCTUnwrap(tracks[index]["out"] as? [String: Any])
+            output["volumeDb"] = try XCTUnwrap(output["volumeDb"] as? Double) - 12
+            tracks[index]["out"] = output
+            mix["tracks"] = tracks
+            let changed = try JSONSerialization.data(withJSONObject: mix)
+            try archive.remove(entry)
+            try archive.addEntry(with: entry.path, type: .file, uncompressedSize: Int64(changed.count)) { start, count in
+                changed.subdata(in: Int(start)..<(Int(start) + count))
+            }
+        }
         let revision = try await MuseScoreImport.open(edited)
         let matched = try XCTUnwrap(model.previousSolo(in: revision))
         XCTAssertEqual(matched.staffEID, horn.staffEID)
