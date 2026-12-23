@@ -1,16 +1,26 @@
 # Virtual Conductor
 
-Native offline macOS rehearsal app built with SwiftUI, AppKit, AVAudioEngine and Core Audio. Requires macOS 27.2 or later, macOS SDK 27.0 or later, and Swift 6.4 or later (validated with Xcode 27.1). The core library uses Swift 6 concurrency checking; the app remains in Swift 5 mode pending migration of audio-buffer transfers.
-
-The compiler deployment target is 27.0, the highest accepted by the installed SDK; the app bundle and executable enforce the supported macOS 27.2 runtime minimum. Use the build script to validate the host and SDK minimums.
+Virtual Conductor runs offline on macOS 27.2 or later. The Apple silicon build requires a Mac with an M-series chip. To prepare new pieces, install MuseScore Studio 4 in Applications. The packaged app needs no Python, Xcode or Command Line Tools.
 
 Follow a MIDI tempo map with a traced conducting pattern while playing a matching WAV accompaniment. Follow written cadenzas by microphone or cue improvised cadenzas with a right-arrow pedal. Record and review a solo interpretation, then export its WAV and approved tempo CSV.
 
 ## Build and launch
 
+Building from source requires macOS 27.2 or later, macOS SDK 27.0 or later and Swift 6.4 or later. The compiler deployment target is 27.0. The app checks the supported runtime at launch. SwiftPM fetches ZIPFoundation for native MuseScore archive handling.
+
 ```sh
 Scripts/build-virtual-conductor.sh
 open '.build/virtual-conductor/Virtual Conductor.app'
+```
+
+The build script also creates a versioned ZIP beside the app. Local builds use an Apple Development identity when available and are not notarized for public distribution. Check a shared ZIP by extracting it into a fresh directory and running `codesign --verify --deep --strict "Virtual Conductor.app"` there.
+
+To test import without access to developer tools, build the tests first and then hide the developer directory only from the test process. The opt-in test uses the installed MuseScore renderer and briefly starts muted playback.
+
+```sh
+swift test list >/dev/null
+VC_MUSESCORE_IMPORT_CHECK=1 DEVELOPER_DIR=/nonexistent "$(xcrun -f xctest)" \
+  -XCTest ConductorCoreTests.MuseScoreImportTests .build/debug/ConductorCoreTests.xctest
 ```
 
 ## Score library

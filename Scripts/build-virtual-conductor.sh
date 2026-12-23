@@ -18,12 +18,15 @@ swift build -c release --product VirtualConductor
 swift build -c release --product FollowingReplay
 BIN="$(swift build -c release --show-bin-path)"
 APP="$PWD/.build/virtual-conductor/Virtual Conductor.app"
+# Start from an empty bundle so deleted helpers cannot survive an update.
+rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/VirtualConductor" "$APP/Contents/MacOS/VirtualConductor"
 cp "$BIN/FollowingReplay" "$APP/Contents/MacOS/FollowingReplay"
-for bundle in "$BIN"/*.bundle; do
-    if [ -d "$bundle" ]; then cp -R "$bundle" "$APP/Contents/Resources/"; fi
+for bundle in VirtualConductor_VirtualConductor ZIPFoundation_ZIPFoundation; do
+    cp -R "$BIN/$bundle.bundle" "$APP/Contents/Resources/"
 done
+cp .build/checkouts/ZIPFoundation/LICENSE "$APP/Contents/Resources/ZIPFoundation-LICENSE.txt"
 cp AppResources/VirtualConductor/Conductor.icns "$APP/Contents/Resources/"
 cp AppResources/VirtualConductor/Info.plist "$APP/Contents/Info.plist"
 # Use a consistent identity so local updates retain microphone permission.
@@ -34,4 +37,13 @@ if [[ -z "$identity" ]]; then
 fi
 codesign --force --sign "${identity:--}" "$APP/Contents/MacOS/FollowingReplay"
 codesign --force --sign "${identity:--}" "$APP"
-printf '%s\n' "$APP"
+codesign --verify --deep --strict "$APP"
+if find "$APP" \( -name '*.py' -o -name '*Tests.bundle' \) | grep -q . ||
+   strings "$APP/Contents/MacOS/VirtualConductor" | grep -F '/usr/bin/python3' >/dev/null; then
+    echo "Unexpected Python dependency or test resources in release." >&2
+    exit 1
+fi
+version="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")"
+archive="$PWD/.build/virtual-conductor/Virtual Conductor $version.zip"
+ditto -c -k --keepParent --norsrc "$APP" "$archive"
+printf '%s\n' "$APP" "$archive"
